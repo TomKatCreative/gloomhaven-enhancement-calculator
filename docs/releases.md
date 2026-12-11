@@ -7,6 +7,16 @@ Reverse-chronological log of production releases with commit references.
 Draft notes for the next release. Add to these as work lands on `dev`; the release copies the user-facing lines into `changelog_screen.dart`.
 
 **User-facing (draft changelog lines):**
+
+**Internal:**
+
+## v4.7.0 — Data Safety
+
+- **Tag:** `v4.7.0`
+- **Commit:** _(backfill after the release commit)_
+- **Date:** 2026-12-11
+
+**User-facing:**
 - Restoring a backup is now safe: the file is fully checked first, and if anything goes wrong your existing data is left unchanged.
 - If the app can't open its database, it now shows a recovery screen with options to export the database and contact the developer, instead of a broken screen.
 - Installing an older version over a newer one no longer deletes your data. The app asks you to update instead.
@@ -25,7 +35,7 @@ Draft notes for the next release. Add to these as work lands on `dev`; the relea
 - `Character.shouldShowMasteries` is derived from `MasteriesRepository`.
 - Migration and backup test harness covering every schema back to v1, plus real backup fixtures.
 - CI enforces `pubspec.lock`, runs `flutter analyze` and `flutter test`, pins Flutter, and smoke-tests the release APK on an emulator before uploading. R8 keep rules added for `package:jni`.
-- Toolchain: Gradle 9.8.2, AGP 9.4.1, Kotlin 2.4.21; smooth_page_indicator 3.0, Syncfusion sliders 35.1.
+- Toolchain: Flutter 3.50.3 with the `material_ui`/`cupertino_ui` packages; Gradle 9.8.2, AGP 9.4.1, Kotlin 2.4.21; smooth_page_indicator 3.0, Syncfusion sliders 35.1.
 - Code-quality phase 1: dead code, unused l10n keys and unused dependencies removed; the unmounted element tracker removed; bottom-nav page indices centralized.
 
 ## v4.6.1 — Blank-Screen Crash Fix
