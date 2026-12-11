@@ -12,6 +12,12 @@ Sections:
 
 ## Active
 
+### Code Quality (CQ) roadmap
+
+**Added:** 2026-10-07 · **Status:** In progress (Phase 1 done)
+
+Findings from the 2026-10-07 codebase review are tracked by ID (CQ-1 … CQ-28) in [`code_quality_roadmap.md`](code_quality_roadmap.md). Start with Phase 1 (correctness bugs).
+
 ### Convert `_build*` methods to proper widgets
 
 **Added:** 2026-02-04 · **Status:** Pending (audited 2026-04-29 — 53 occurrences remain across `lib/ui/`)
@@ -58,14 +64,8 @@ Throughout the codebase, methods like `Widget _buildMyWidget()` should be `State
 **File:** `lib/viewmodels/characters_model.dart` (~470 lines, down from ~598)
 
 Remaining candidates are thin wrappers, tightly coupled to CRUD/theme sync. Likely not worth extracting:
-- Element sheet state, scroll controllers, navigation logic
+- Scroll controllers, navigation logic
 - Perk/mastery toggle (~13 lines each, 2 methods)
-
-### SharedPrefs enhancer level cascade
-
-**File:** `lib/shared_prefs.dart`
-
-Move cascade validation logic (setting lvl4 triggers lvl3/2/1) out of property setters into a dedicated validator. Keeps persistence layer dumb.
 
 ### SectionCard / CollapsibleSectionCard deduplication
 
@@ -81,11 +81,10 @@ Replace per-category `_configure*` methods with data-driven configuration. (Cros
 
 ### Remaining direct SharedPrefs access in UI
 
-~34 calls in 7 files, deferred from the broader cleanup:
+~22 calls in 6 files, deferred from the broader cleanup:
 
 | File | Calls | Reason |
 |------|-------|--------|
-| `element_tracker_sheet.dart` | 12 | Purely local widget state, self-contained |
 | `class_selector_screen.dart` | 5 | Needs per-class unlock map in a new model |
 | `gameplay_settings_section.dart` | 8 | Envelope X/V toggles need new model or AppModel expansion |
 | `home.dart` | 1 | One-shot dialog flag, minimal value |
@@ -101,10 +100,9 @@ These came out of the codebase audit on 2026-04-29 — see `docs/technical_debt.
 - **Add `DatabaseBackupService` unit tests** — round-trip, version validation, SharedPrefs sync, error paths.
 - **Add `test/utils/` coverage** — `game_text_tokenizer`, `themed_svg`, `color_utils`.
 - **Add dialog widget tests** — restore, info, enhancer (only backup is currently covered).
-- ~~**Theme cache invalidation**~~ — Verified 2026-04-29: the cache is content-addressed by `ThemeConfig.hashCode` (immutable, defines `==` over all theme inputs), so it cannot go stale. Removed the unused `clearCache()` method and added a regression test (`test/theme/app_theme_builder_test.dart`) that locks the contract in place.
-- **Element color theming** — replace raw `Colors.deepOrange` etc. in `animated_element_icon.dart` with theme-aware element palette.
+- ~~**Theme cache invalidation**~~ — Verified 2026-04-29: the cache is content-addressed by `ThemeConfig` (keyed by the config itself since CQ-19; immutable, defines `==` over all theme inputs), so it cannot go stale. Removed the unused `clearCache()` method and added a regression test (`test/theme/app_theme_builder_test.dart`) that locks the contract in place.
 - **Marker rendering DRY** — extract `CostMarkerBuilder` shared by `info_dialog.dart` and `enhancement_calculator_screen.dart` for `†‡§*` markers.
-- **Refactor oversized files** — `info_dialog.dart` (403 lines, 9 `_configure*` methods), `enhancement_calculator_screen.dart` (639 lines, 9 file-scoped `_…Card` classes), `animated_element_icon.dart` (1,218 lines, per-element configs).
+- **Refactor oversized files** — `info_dialog.dart` (403 lines, 9 `_configure*` methods) and `enhancement_calculator_screen.dart` (639 lines, 9 file-scoped `_…Card` classes).
 
 ---
 
@@ -160,13 +158,15 @@ Some files use relative imports, most use `package:` — pick one and stick with
 
 ### Character PageView swiping performance
 
-**Added:** 2026-02-09 · **Status:** Active jank fixed; deeper profiling deferred unless issue recurs.
+**Added:** 2026-02-09 · **Updated:** 2026-10-20 · **Status:** Swipe jank fixed; data-edit rebuilds and first-visit spike remain.
 
-Initial scroll jank and tint-persistence bugs are resolved (commits `42925b8`, `8cc8c66`). Remaining ideas, only if the issue resurfaces:
-1. Add `allowImplicitScrolling: true` to `PageView.builder` to preload adjacent pages
-2. Wrap `CharacterScreen` in `RepaintBoundary`
-3. Profile with Flutter DevTools Performance overlay
-4. Cache the rasterized class icon background image
+Initial scroll jank and tint-persistence bugs are resolved (commits `42925b8`, `8cc8c66`). On 2026-10-20, swipes stopped rebuilding the kept-alive pages. Before, each swipe rebuilt every visited page, which cost about 10–20 ms per page in profile mode on a Pixel 6. The fixes are `CharactersModel.revision` with `watchCharacterPage`, `CharacterPageTheme`, and explicit text-selection colors. `test/widgets/character_page_rebuild_test.dart` pins this.
+
+Remaining work:
+1. **Data edits still rebuild every visited page.** `revision` is shared by all characters, so tapping a perk or checkmark on one page rebuilds the page widgets on every visited page. In profile mode that cost about 55–130 ms per tap with 7 pages mounted. **Fix:** keep a revision per character, for example a `Map<String, int>` keyed by uuid that each mutation bumps for the character it changed, and have `watchCharacterPage` select only its own character's entry. Also check `ResourcesContent`, which selects edit mode directly. Extend the rebuild test so that editing one page leaves the other pages unbuilt.
+2. **The first visit to a page spikes for about 50–100 ms** while the page is built for the first time. Try `allowImplicitScrolling: true` on `PageView.builder`, which builds the neighboring page once a swipe settles rather than mid-drag.
+3. **`ThemeProvider._rebuildThemes` builds both the light and the dark theme** for each new class color, but only one is shown. That costs about 1–5 ms on the first visit to each color.
+4. Wrap `CharacterScreen` in `RepaintBoundary`, and cache the rasterized class-icon background. Raster time runs about 10–20 ms per frame during the swipe animation.
 
 ---
 
@@ -235,3 +235,7 @@ Backup/restore extracted to `DatabaseBackupService` (`lib/data/database_backup_s
 ### Database query boilerplate
 
 Generic `_queryAndMap<T>()` helper added; all 6 query methods delegate to it.
+
+### SharedPrefs enhancer level cascade
+
+Done in CQ-11: the `SharedPrefs` enhancer setters are plain writes, and the rule lives in `EnhancementCalculatorModel._setEnhancerLevel`.

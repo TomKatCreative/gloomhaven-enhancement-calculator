@@ -1,6 +1,7 @@
 import 'package:collection/collection.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_helper.dart';
 import 'package:gloomhaven_enhancement_calc/data/masteries/masteries_repository.dart';
+import 'package:gloomhaven_enhancement_calc/data/migrations/legacy_definition_rows.dart';
 import 'package:gloomhaven_enhancement_calc/data/migrations/masteries_repository_legacy.dart';
 import 'package:gloomhaven_enhancement_calc/data/migrations/perks_repository_legacy.dart';
 import 'package:gloomhaven_enhancement_calc/data/perks/perks_repository.dart';
@@ -9,12 +10,11 @@ import 'package:gloomhaven_enhancement_calc/models/campaign.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/models/mastery/character_mastery.dart';
 import 'package:gloomhaven_enhancement_calc/models/party.dart';
-import 'package:gloomhaven_enhancement_calc/models/personal_quest/personal_quest.dart';
-import 'package:gloomhaven_enhancement_calc/models/mastery/legacy_mastery.dart'
+import 'package:gloomhaven_enhancement_calc/data/migrations/legacy_mastery.dart'
     as legacy;
 import 'package:gloomhaven_enhancement_calc/models/mastery/mastery.dart';
 import 'package:gloomhaven_enhancement_calc/models/perk/character_perk.dart';
-import 'package:gloomhaven_enhancement_calc/models/perk/legacy_perk.dart'
+import 'package:gloomhaven_enhancement_calc/data/migrations/legacy_perk.dart'
     as legacy;
 import 'package:gloomhaven_enhancement_calc/models/perk/perk.dart';
 import 'package:gloomhaven_enhancement_calc/models/player_class.dart';
@@ -28,6 +28,10 @@ class DatabaseMigrations {
   /// Kept for historical migration compatibility (v9-v17).
   /// The Perks and Masteries tables were dropped in v19 — definitions now
   /// come from [PerksRepository] and [MasteriesRepository] directly.
+  ///
+  /// Unlike the v8 perk migration, reading the live repositories here is safe:
+  /// these steps only rebuild definition tables that v19 drops, and never
+  /// read or rewrite the character perk/mastery IDs.
   static Future<void> regeneratePerksAndMasteriesTables(Transaction txn) async {
     await regeneratePerksTable(txn);
     await _regenerateMasteriesTable(txn);
@@ -62,7 +66,7 @@ class DatabaseMigrations {
             );
             await txn.insert(
               tablePerks,
-              perk.toMap('$index${indexToLetter(i)}'),
+              perk.toLegacyRow('$index${indexToLetter(i)}'),
             );
           }
         }
@@ -93,7 +97,7 @@ class DatabaseMigrations {
           mastery.classCode = classCode;
           await txn.insert(
             tableMasteries,
-            mastery.toMap('${list.masteries.indexOf(mastery)}'),
+            mastery.toLegacyRow('${list.masteries.indexOf(mastery)}'),
           );
         }
       }
@@ -255,8 +259,8 @@ class DatabaseMigrations {
   /// v20: Adds the [columnIsJawsOfTheLion] flag to the Characters table.
   ///
   /// Persists the Jaws of the Lion edition choice from character creation.
-  /// Existing characters default to `0` (not created under JotL); JotL-class
-  /// characters are still recognised via their class category. The column is
+  /// Existing characters default to `0` (not created under JotL). Only this
+  /// flag makes a character JotL; its class does not. The column is
   /// NOT NULL, so a DEFAULT is required for the ALTER against existing rows.
   static Future<void> addJawsOfTheLionColumn(Transaction txn) async {
     await txn.rawInsert(
@@ -394,11 +398,15 @@ class DatabaseMigrations {
     final List<Character?> characters = charactersMaps
         .map((e) => Character.fromMap(e))
         .toList();
+    final legacyLayout = _legacyPerkIdLayout();
     await Future.forEach(PerksRepository.perksMap.entries, (entry) async {
       final classKey = entry.key;
       final perkLists = entry.value.where(
         (element) => element.variant == Variant.base,
       );
+      final legacyRange = legacyLayout[classKey];
+      // Position of the current perk check within this class's base perks.
+      int ordinal = 0;
 
       for (Perks list in perkLists) {
         for (Perk perk in list.perks) {
@@ -410,14 +418,19 @@ class DatabaseMigrations {
           for (int i = 0; i < perk.quantity; i++) {
             String suffix = '$index${indexToLetter(i)}';
 
-            int id = await txn.insert(tempTablePerks, perk.toMap(suffix));
-            // This handles for a mistake when first defining the Infuser perks
-            // One perk that has two checks was only given one
-            // All perks after 726 (the last Infuser perk) should reference an
-            // index one lower than the perk id
-            if (id >= 726) {
-              id--;
+            await txn.insert(tempTablePerks, perk.toLegacyRow(suffix));
+
+            // The legacy integer ID is taken from the frozen v7 layout, never
+            // from this insert's rowid: the live map's class order has changed
+            // since v8, so rowids no longer line up with legacy IDs. Classes
+            // added after v7 have no legacy perks. Infuser has one more check
+            // than its legacy rows (a legacy definition mistake); its extra
+            // check has no legacy row and is handled by the 724/725 fix below.
+            final int checkOrdinal = ordinal++;
+            if (legacyRange == null || checkOrdinal >= legacyRange.count) {
+              continue;
             }
+            final int id = legacyRange.firstId + checkOrdinal;
             // MatchingCharacterPerk should be a list. There can be more than 1
             List<CharacterPerk> matchingCharacterPerks = [];
 
@@ -498,6 +511,26 @@ class DatabaseMigrations {
     });
   }
 
+  /// Maps each class code to the integer perk IDs it occupied in the v7
+  /// (pre-variant) Perks table: a contiguous run starting at `firstId`.
+  ///
+  /// Derived from [PerksRepositoryLegacy.legacyPerks], which is frozen and
+  /// produced that table (one autoincrement row per perk check, starting at 1).
+  static Map<String, ({int firstId, int count})> _legacyPerkIdLayout() {
+    final layout = <String, ({int firstId, int count})>{};
+    int id = 0;
+    for (final legacy.Perk perk in PerksRepositoryLegacy.legacyPerks) {
+      for (int i = 0; i < perk.numOfPerks; i++) {
+        id++;
+        final existing = layout[perk.perkClassCode];
+        layout[perk.perkClassCode] = existing == null
+            ? (firstId: id, count: 1)
+            : (firstId: existing.firstId, count: existing.count + 1);
+      }
+    }
+    return layout;
+  }
+
   static Future<void> _handleRemainingVariantPerks(
     Transaction txn,
     String tempTablePerks,
@@ -515,7 +548,9 @@ class DatabaseMigrations {
           for (int i = 0; i < perk.quantity; i++) {
             await txn.insert(
               tempTablePerks,
-              perk.toMap('${list.perks.indexOf(perk)}${indexToLetter(i)}'),
+              perk.toLegacyRow(
+                '${list.perks.indexOf(perk)}${indexToLetter(i)}',
+              ),
             );
           }
         }
@@ -583,7 +618,7 @@ class DatabaseMigrations {
 
           int id = await txn.insert(
             tempTableMasteries,
-            mastery.toMap(list.masteries.indexOf(mastery).toString()),
+            mastery.toLegacyRow(list.masteries.indexOf(mastery).toString()),
           );
           CharacterMastery? matchingCharacterMastery;
 
@@ -642,7 +677,7 @@ class DatabaseMigrations {
         $columnPersonalQuestEdition ${DatabaseHelper.textType}
       )''');
     for (final quest in PersonalQuestsRepository.quests) {
-      await txn.insert(tablePersonalQuests, quest.toMap());
+      await txn.insert(tablePersonalQuests, quest.toLegacyRow());
     }
   }
 
@@ -697,5 +732,167 @@ class DatabaseMigrations {
     await txn.rawInsert(
       'ALTER TABLE $tableCharacters ADD COLUMN $columnCharacterPartyId TEXT DEFAULT NULL',
     );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Legacy data repairs
+  //
+  // Shipped migration steps are never edited. Data that a shipped step can't
+  // handle is repaired here instead, just before that step runs, inside the
+  // same upgrade transaction.
+  // ---------------------------------------------------------------------------
+
+  /// Runs before the v6→v7 step (RISK-003).
+  ///
+  /// Dev builds around 3.6.3+90 created `MasteriesTable` and
+  /// `CharacterMasteries (MasteryProgress)` without bumping past v6, so the v7
+  /// step's CREATE TABLE fails. Their progress counters mean nothing in any
+  /// later schema, so both tables are dropped and the v7 step re-creates them.
+  static Future<void> dropLateV6DevTables(Transaction txn) async {
+    await txn.execute('DROP TABLE IF EXISTS $tableMasteries');
+    await txn.execute('DROP TABLE IF EXISTS $tableCharacterMasteries');
+  }
+
+  /// Runs before the v7→v8 step (BUG-003). By then every database, whatever
+  /// version it started at, has the v7 layout: rows keyed by
+  /// `CharacterUuid` and perk IDs in the v7 legacy layout.
+  ///
+  /// - Deletes perk and mastery rows whose character no longer exists. v1–v4
+  ///   `deleteCharacter` didn't await its deletes, so these can exist; no
+  ///   version of the app can show them, and the v8 step throws on them.
+  /// - Inserts an unselected Infuser 725 row for any character that has a
+  ///   724 row but no 725 row, which the v8 step's 724/725 fix requires.
+  static Future<void> repairLegacyRows(Transaction txn) async {
+    await _deleteOrphanRows(txn);
+    await txn.rawInsert('''
+      INSERT INTO $tableCharacterPerks (
+        $columnAssociatedCharacterUuid,
+        $columnAssociatedPerkId,
+        $columnCharacterPerkIsSelected
+      )
+      SELECT DISTINCT $columnAssociatedCharacterUuid, 725, 0
+      FROM $tableCharacterPerks p
+      WHERE $columnAssociatedPerkId = 724
+        AND NOT EXISTS (
+          SELECT 1 FROM $tableCharacterPerks q
+          WHERE q.$columnAssociatedCharacterUuid = p.$columnAssociatedCharacterUuid
+            AND q.$columnAssociatedPerkId = 725
+        )
+    ''');
+  }
+
+  /// Deletes perk and mastery rows whose character no longer exists.
+  static Future<void> _deleteOrphanRows(Transaction txn) async {
+    for (final table in [tableCharacterPerks, tableCharacterMasteries]) {
+      await txn.delete(
+        table,
+        where:
+            '$columnAssociatedCharacterUuid NOT IN '
+            '(SELECT $columnCharacterUuid FROM $tableCharacters)',
+      );
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // Perk/mastery reconciliation
+  // ---------------------------------------------------------------------------
+
+  /// Makes every character's perk and mastery rows match what the app shows
+  /// for its class and variant: one row per ID from [PerksRepository.getPerkIds]
+  /// and [MasteriesRepository.getMasteryIds].
+  ///
+  /// - Inserts missing IDs unselected (BUG-001).
+  /// - Deletes rows with IDs the app doesn't show (BUG-002, BUG-006) and rows
+  ///   whose character no longer exists.
+  /// - Collapses duplicate rows, keeping "selected" if any was selected.
+  ///
+  /// A character whose class or variant has no perks in this version of the
+  /// app is left untouched rather than stripped of its rows. Characters whose
+  /// rows already match aren't written.
+  ///
+  /// Runs as the v20→v21 step and inside every backup restore. Unlike the v8
+  /// step, it reads the live repositories on purpose: the target is "matches
+  /// the running app", and perk/mastery IDs are append-only
+  /// (`id_snapshot_test`), so newer data can only add rows.
+  static Future<void> reconcileCharacterRows(Transaction txn) async {
+    await _deleteOrphanRows(txn);
+
+    final perkRows = (await txn.query(
+      tableCharacterPerks,
+    )).groupListsBy((r) => '${r[columnAssociatedCharacterUuid]}');
+    final masteryRows = (await txn.query(
+      tableCharacterMasteries,
+    )).groupListsBy((r) => '${r[columnAssociatedCharacterUuid]}');
+
+    final batch = txn.batch();
+    for (final character in await txn.query(
+      tableCharacters,
+      columns: [columnCharacterUuid, columnCharacterClassCode, columnVariant],
+    )) {
+      final uuid = '${character[columnCharacterUuid]}';
+      final classCode = '${character[columnCharacterClassCode]}'.toLowerCase();
+      final variant = Variant.values.firstWhereOrNull(
+        (v) => v.name == character[columnVariant],
+      );
+      if (variant == null) continue;
+      final perkIds = PerksRepository.getPerkIds(classCode, variant);
+      if (perkIds.isEmpty) continue;
+
+      _reconcileRows(
+        batch,
+        uuid: uuid,
+        rows: perkRows[uuid] ?? const [],
+        expectedIds: perkIds,
+        table: tableCharacterPerks,
+        idColumn: columnAssociatedPerkId,
+        selectedColumn: columnCharacterPerkIsSelected,
+      );
+      _reconcileRows(
+        batch,
+        uuid: uuid,
+        rows: masteryRows[uuid] ?? const [],
+        expectedIds: MasteriesRepository.getMasteryIds(classCode, variant),
+        table: tableCharacterMasteries,
+        idColumn: columnAssociatedMasteryId,
+        selectedColumn: columnCharacterMasteryAchieved,
+      );
+    }
+    await batch.commit(noResult: true);
+  }
+
+  /// Queues a rewrite of one character's rows in [table] when they differ
+  /// from exactly one row per ID in [expectedIds].
+  static void _reconcileRows(
+    Batch batch, {
+    required String uuid,
+    required List<Map<String, Object?>> rows,
+    required List<String> expectedIds,
+    required String table,
+    required String idColumn,
+    required String selectedColumn,
+  }) {
+    final selected = <String, bool>{};
+    for (final row in rows) {
+      final id = '${row[idColumn]}';
+      selected[id] = (selected[id] ?? false) || row[selectedColumn] == 1;
+    }
+    final matches =
+        rows.length == expectedIds.length &&
+        selected.length == expectedIds.length &&
+        expectedIds.every(selected.containsKey);
+    if (matches) return;
+
+    batch.delete(
+      table,
+      where: '$columnAssociatedCharacterUuid = ?',
+      whereArgs: [uuid],
+    );
+    for (final id in expectedIds) {
+      batch.insert(table, {
+        columnAssociatedCharacterUuid: uuid,
+        idColumn: id,
+        selectedColumn: (selected[id] ?? false) ? 1 : 0,
+      });
+    }
   }
 }

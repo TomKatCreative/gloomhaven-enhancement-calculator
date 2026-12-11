@@ -1,4 +1,5 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gloomhaven_enhancement_calc/data/backup_exception.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gloomhaven_enhancement_calc/data/player_classes/character_constants.dart';
@@ -24,7 +25,7 @@ void main() {
           'envelopeX': true,
           'envelopeV': false,
           'gameEdition': GameEdition.frosthaven.index,
-          'enhancementType': 3,
+          'enhancementKey': 'charPlusOne:Attack',
           'enhancementsOnTargetAction': 2,
           'targetCardLvl': 4,
           'disableMultiTargetsSwitch': true,
@@ -61,7 +62,8 @@ void main() {
         // Verify calculator
         final calculator = result['calculator'] as Map<String, dynamic>;
         expect(calculator['gameEdition'], GameEdition.frosthaven.index);
-        expect(calculator['enhancementType'], 3);
+        expect(calculator['enhancementKey'], 'charPlusOne:Attack');
+        expect(calculator.containsKey('enhancementType'), isFalse);
         expect(calculator['enhancementsOnTargetAction'], 2);
         expect(calculator['targetCardLvl'], 4);
         expect(calculator['disableMultiTargetsSwitch'], isTrue);
@@ -102,7 +104,7 @@ void main() {
 
         final calculator = result['calculator'] as Map<String, dynamic>;
         expect(calculator['gameEdition'], GameEdition.gloomhaven.index);
-        expect(calculator['enhancementType'], 0);
+        expect(calculator['enhancementKey'], isNull);
       });
     });
 
@@ -123,7 +125,7 @@ void main() {
           },
           'calculator': {
             'gameEdition': GameEdition.gloomhaven2e.index,
-            'enhancementType': 5,
+            'enhancementKey': 'charPlusOne:Range',
             'enhancementsOnTargetAction': 3,
             'targetCardLvl': 2,
             'disableMultiTargetsSwitch': true,
@@ -157,7 +159,7 @@ void main() {
 
         // Calculator
         expect(prefs.gameEdition, GameEdition.gloomhaven2e);
-        expect(prefs.enhancementTypeIndex, 5);
+        expect(prefs.enhancementKey, 'charPlusOne:Range');
         expect(prefs.previousEnhancements, 3);
         expect(prefs.targetCardLvl, 2);
         expect(prefs.disableMultiTargetSwitch, isTrue);
@@ -182,6 +184,49 @@ void main() {
         );
       });
 
+      test(
+        'legacy enhancementType replaces a current enhancementKey',
+        () async {
+          // Backups made before enhancementKey existed carry only the index.
+          await _initPrefs({'enhancementKey': 'charPlusOne:Move'});
+          final prefs = SharedPrefs();
+
+          prefs.importFromBackup({
+            'calculator': {'enhancementType': 5},
+          });
+
+          expect(prefs.enhancementTypeIndex, 5);
+          expect(prefs.enhancementKey, isNull);
+        },
+      );
+
+      test('enhancementKey clears a stale legacy enhancementType', () async {
+        await _initPrefs({'enhancementType': 5});
+        final prefs = SharedPrefs();
+
+        prefs.importFromBackup({
+          'calculator': {'enhancementKey': 'charPlusOne:Attack'},
+        });
+
+        expect(prefs.enhancementKey, 'charPlusOne:Attack');
+        expect(prefs.enhancementTypeIndex, isNull);
+      });
+
+      test('null enhancementKey clears the stored selection', () async {
+        await _initPrefs({
+          'enhancementKey': 'charPlusOne:Move',
+          'enhancementType': 5,
+        });
+        final prefs = SharedPrefs();
+
+        prefs.importFromBackup({
+          'calculator': {'enhancementKey': null},
+        });
+
+        expect(prefs.enhancementKey, isNull);
+        expect(prefs.enhancementTypeIndex, isNull);
+      });
+
       test('round-trip preserves all values', () async {
         await _initPrefs({
           'darkTheme': true,
@@ -192,7 +237,7 @@ void main() {
           'envelopeX': true,
           'envelopeV': false,
           'gameEdition': GameEdition.frosthaven.index,
-          'enhancementType': 7,
+          'enhancementKey': 'charPlusOne:Move',
           'enhancementsOnTargetAction': 1,
           'targetCardLvl': 3,
           'disableMultiTargetsSwitch': false,
@@ -215,7 +260,7 @@ void main() {
         // Modify prefs to different values
         prefs.darkTheme = false;
         prefs.gameEdition = GameEdition.gloomhaven;
-        prefs.enhancementTypeIndex = 0;
+        prefs.enhancementKey = null;
         prefs.targetCardLvl = 0;
         prefs.hailsDiscount = false;
         prefs.setPlayerClassIsUnlocked(ClassCodes.sunkeeper, false);
@@ -226,7 +271,7 @@ void main() {
         // Verify original values restored
         expect(prefs.darkTheme, isTrue);
         expect(prefs.gameEdition, GameEdition.frosthaven);
-        expect(prefs.enhancementTypeIndex, 7);
+        expect(prefs.enhancementKey, 'charPlusOne:Move');
         expect(prefs.targetCardLvl, 3);
         expect(prefs.hailsDiscount, isTrue);
         expect(prefs.getPlayerClassIsUnlocked(ClassCodes.sunkeeper), isTrue);
@@ -290,12 +335,12 @@ void main() {
         expect(prefs.getPlayerClassIsUnlocked(ClassCodes.summoner), isFalse);
       });
 
-      test('enhancer levels bypass cascade — writes exact values', () async {
+      test('enhancer levels are written exactly as stored', () async {
         await _initPrefs();
         final prefs = SharedPrefs();
 
-        // Import inconsistent state: lvl4=true but lvl1=false
-        // Without cascade bypass, setting lvl4=true would set lvl1-3=true
+        // Import inconsistent state: lvl4=true but lvl1=false. The calculator
+        // model's level rule would turn lvl1-3 on; import must not apply it.
         prefs.importFromBackup({
           'enhancerLevels': {
             'enhancerLvl1': false,
@@ -321,6 +366,84 @@ void main() {
 
         // Should still be the default
         expect(prefs.gameEdition, GameEdition.gloomhaven);
+      });
+
+      test('out-of-range calculator values keep the current value', () async {
+        await _initPrefs({'targetCardLvl': 4, 'enhancementsOnTargetAction': 2});
+        final prefs = SharedPrefs();
+
+        prefs.importFromBackup({
+          'calculator': {'targetCardLvl': 9, 'enhancementsOnTargetAction': 4},
+        });
+        expect(prefs.targetCardLvl, 4);
+        expect(prefs.previousEnhancements, 2);
+
+        prefs.importFromBackup({
+          'calculator': {'targetCardLvl': -1, 'enhancementsOnTargetAction': -1},
+        });
+        expect(prefs.targetCardLvl, 4);
+        expect(prefs.previousEnhancements, 2);
+      });
+
+      test(
+        'the highest card level and previous enhancements are accepted',
+        () async {
+          await _initPrefs();
+          final prefs = SharedPrefs();
+
+          prefs.importFromBackup({
+            'calculator': {'targetCardLvl': 8, 'enhancementsOnTargetAction': 3},
+          });
+
+          expect(prefs.targetCardLvl, 8);
+          expect(prefs.previousEnhancements, 3);
+        },
+      );
+
+      test('unknown classUnlocks keys are not written as prefs', () async {
+        await _initPrefs();
+
+        SharedPrefs().importFromBackup({
+          'classUnlocks': {
+            ClassCodes.sunkeeper: true,
+            'notAClass': true,
+            'darkTheme': true,
+          },
+        });
+
+        final raw = await SharedPreferences.getInstance();
+        expect(
+          SharedPrefs().getPlayerClassIsUnlocked(ClassCodes.sunkeeper),
+          isTrue,
+        );
+        expect(raw.get('notAClass'), isNull);
+        expect(raw.get('darkTheme'), isNull);
+      });
+
+      test('a wrong-typed value anywhere writes nothing', () async {
+        await _initPrefs({'darkTheme': false, 'enhancerLvl1': false});
+        final prefs = SharedPrefs();
+
+        expect(
+          () => prefs.importFromBackup({
+            'settings': {'darkTheme': true},
+            'enhancerLevels': {'enhancerLvl1': true},
+            'classUnlocks': {ClassCodes.sunkeeper: 'yes'},
+          }),
+          throwsA(isA<BackupException>()),
+        );
+
+        expect(prefs.darkTheme, isFalse);
+        expect(prefs.enhancerLvl1, isFalse);
+      });
+
+      test('a category that is not a map is rejected', () async {
+        await _initPrefs();
+
+        expect(
+          () => SharedPrefs().importFromBackup({'calculator': 'nope'}),
+          throwsA(isA<BackupException>()),
+        );
       });
 
       test('gameEdition negative index falls back to default', () async {

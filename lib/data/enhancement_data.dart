@@ -1,3 +1,4 @@
+import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:gloomhaven_enhancement_calc/models/game_edition.dart';
 
 import 'package:gloomhaven_enhancement_calc/models/enhancement.dart';
@@ -14,21 +15,21 @@ enum EnhancementCategory {
   hex;
 
   /// Returns the section title for this category
-  String get sectionTitle {
+  String sectionTitle(AppLocalizations l10n) {
     switch (this) {
       case EnhancementCategory.charPlusOne:
       case EnhancementCategory.target:
-        return 'Character';
+        return l10n.sectionCharacter;
       case EnhancementCategory.summonPlusOne:
-        return 'Summon';
+        return l10n.sectionSummon;
       case EnhancementCategory.posEffect:
       case EnhancementCategory.negEffect:
       case EnhancementCategory.jump:
       case EnhancementCategory.specElem:
       case EnhancementCategory.anyElem:
-        return 'Effect';
+        return l10n.sectionEffect;
       case EnhancementCategory.hex:
-        return 'Existing hexes';
+        return l10n.sectionExistingHexes;
     }
   }
 
@@ -48,6 +49,15 @@ enum EnhancementCategory {
 }
 
 class EnhancementData {
+  /// Returns the enhancement whose [Enhancement.key] is [key], or null if no
+  /// enhancement matches (e.g. it was removed in a later app version).
+  static Enhancement? byKey(String key) {
+    for (final enhancement in enhancements) {
+      if (enhancement.key == key) return enhancement;
+    }
+    return null;
+  }
+
   static final List<Enhancement> enhancements = [
     // Character +1 stats
     Enhancement(
@@ -162,6 +172,8 @@ class EnhancementData {
       ghCost: 75,
       assetKey: 'WARD',
       fhCost: 75,
+      // Ward is available in GH2E and Frosthaven, not original GH
+      excludedEditions: {GameEdition.gloomhaven},
     ),
     Enhancement(
       EnhancementCategory.posEffect,
@@ -217,6 +229,12 @@ class EnhancementData {
       'Disarm',
       ghCost: 150,
       assetKey: 'DISARM',
+      // Disarm is only available in original Gloomhaven
+      excludedEditions: {
+        GameEdition.gloomhaven2e,
+        GameEdition.frosthaven,
+        GameEdition.jawsOfTheLion,
+      },
     ),
     Enhancement(
       EnhancementCategory.jump,
@@ -323,16 +341,5 @@ class EnhancementData {
   static bool isAvailableInEdition(
     Enhancement enhancement,
     GameEdition edition,
-  ) {
-    switch (enhancement.name) {
-      case 'Disarm':
-        // Disarm is only available in original Gloomhaven
-        return edition == GameEdition.gloomhaven;
-      case 'Ward':
-        // Ward is available in GH2E and Frosthaven, not original GH
-        return edition != GameEdition.gloomhaven;
-      default:
-        return true;
-    }
-  }
+  ) => enhancement.isAvailableIn(edition);
 }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_backup_service.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_helper_interface.dart';
+import 'package:gloomhaven_enhancement_calc/data/database_too_new_exception.dart';
 import 'package:gloomhaven_enhancement_calc/data/masteries/masteries_repository.dart';
 import 'package:gloomhaven_enhancement_calc/data/perks/perks_repository.dart';
 import 'package:path/path.dart';
@@ -13,6 +14,7 @@ import 'package:gloomhaven_enhancement_calc/models/campaign.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/models/mastery/character_mastery.dart';
 import 'package:gloomhaven_enhancement_calc/models/party.dart';
+import 'package:gloomhaven_enhancement_calc/models/resource.dart';
 import 'package:gloomhaven_enhancement_calc/models/perk/character_perk.dart';
 
 import 'database_migrations.dart';
@@ -23,7 +25,7 @@ class DatabaseHelper implements IDatabaseHelper {
   static const _databaseName = 'GloomhavenCompanion.db';
 
   // Increment this version when you need to change the schema.
-  static const _databaseVersion = 20;
+  static const _databaseVersion = 21;
 
   // Make this a singleton class.
   DatabaseHelper._privateConstructor();
@@ -56,18 +58,94 @@ class DatabaseHelper implements IDatabaseHelper {
 
   // open the database
   Future<Database> _initDatabase() async {
+    final path = await databasePath();
+    debugPrint('Database Path:: $path');
+    return await _open(path);
+  }
+
+  /// The database file's location in the app documents directory. Also used
+  /// to export the raw file when the database can't be opened.
+  static Future<String> databasePath() async {
     // The path_provider plugin gets the right directory for Android or iOS.
-    Directory documentsDirectory = await getApplicationDocumentsDirectory();
-    String databasePath = join(documentsDirectory.path, _databaseName);
-    debugPrint('Database Path:: $databasePath');
-    // Open the database. Can also add an onUpgrade callback parameter.
-    return await openDatabase(
-      databasePath,
+    final Directory documentsDirectory =
+        await getApplicationDocumentsDirectory();
+    return join(documentsDirectory.path, _databaseName);
+  }
+
+  /// The only place the app opens its database: the real schema version and
+  /// the real create/upgrade/downgrade callbacks.
+  Future<Database> _open(String path) async {
+    await _copyBeforeUpgrade(path);
+    return openDatabase(
+      path,
       version: _databaseVersion,
       onCreate: _onCreate,
       onUpgrade: _onUpgrade,
-      onDowngrade: onDatabaseDowngradeDelete,
+      onDowngrade: _onDowngrade,
     );
+  }
+
+  /// Where [_copyBeforeUpgrade] keeps the copy of a database at [version],
+  /// next to the database at [path].
+  static String preUpgradeCopyPath(String path, int version) =>
+      '$path.v$version.bak';
+
+  /// Copies the database file before an upgrade changes it.
+  ///
+  /// Upgrades run in one transaction, so a failed upgrade already leaves the
+  /// file untouched. This copy is for an upgrade that succeeds but changes
+  /// data wrongly: it keeps the user's data as it was, so a later version
+  /// can recover it. One copy is kept per version upgraded from.
+  ///
+  /// Never blocks the upgrade: if the copy fails, the database opens anyway.
+  static Future<void> _copyBeforeUpgrade(String path) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return;
+      // Opening without a version runs no callbacks. Closing the only
+      // connection checkpoints any write-ahead log into the file, so the
+      // file alone is a complete copy.
+      final probe = await openDatabase(path, singleInstance: false);
+      final int version;
+      try {
+        version = await probe.getVersion();
+      } finally {
+        await probe.close();
+      }
+      if (version <= 0 || version >= _databaseVersion) return;
+      await file.copy(preUpgradeCopyPath(path, version));
+    } catch (e) {
+      debugPrint('Pre-upgrade database copy failed: $e');
+    }
+  }
+
+  /// A newer app version wrote this file. Refuse to open it instead of
+  /// deleting it, so updating the app gets the data back.
+  static Future<void> _onDowngrade(
+    Database db,
+    int oldVersion,
+    int newVersion,
+  ) => throw DatabaseTooNewException(found: oldVersion, supported: newVersion);
+
+  /// The schema version the app opens databases at.
+  @visibleForTesting
+  static const int currentVersion = _databaseVersion;
+
+  /// Opens the database file at [path] exactly as the app would (running any
+  /// create/upgrade/downgrade), and installs it as this singleton's
+  /// connection so [backupService] and the CRUD methods operate on it.
+  @visibleForTesting
+  Future<Database> openForTesting(String path) async {
+    await closeForTesting();
+    return _database = await _open(path);
+  }
+
+  /// Closes and forgets the connection installed by [openForTesting].
+  @visibleForTesting
+  Future<void> closeForTesting() async {
+    final db = _database;
+    _database = null;
+    await db?.close();
   }
 
   static const String idType = 'INTEGER PRIMARY KEY AUTOINCREMENT';
@@ -104,15 +182,7 @@ class DatabaseHelper implements IDatabaseHelper {
       '$columnIsRetired $boolType',
       '$columnShowResources $boolType',
       '$columnIsJawsOfTheLion $boolType',
-      '$columnResourceHide $integerType',
-      '$columnResourceMetal $integerType',
-      '$columnResourceLumber $integerType',
-      '$columnResourceArrowvine $integerType',
-      '$columnResourceAxenut $integerType',
-      '$columnResourceRockroot $integerType',
-      '$columnResourceFlamefruit $integerType',
-      '$columnResourceCorpsecap $integerType',
-      '$columnResourceSnowthistle $integerType',
+      for (final resource in Resource.values) '${resource.column} $integerType',
       '$columnVariant $textType',
       "$columnCharacterPersonalQuestId $textType DEFAULT ''",
       "$columnCharacterPersonalQuestProgress $textType DEFAULT '[]'",
@@ -255,18 +325,31 @@ class DatabaseHelper implements IDatabaseHelper {
       // v20: Add per-character flags — ShowResources (toggles the Resources
       // section) and IsJawsOfTheLion (persists the JotL edition choice).
       // Existing characters default to resources-shown / not-JotL, so nothing
-      // is hidden on upgrade; JotL-class characters are recognised via class
-      // category regardless.
+      // is hidden on upgrade. Only this flag makes a character JotL; its class
+      // does not.
       19: () async {
         await DatabaseMigrations.addShowResourcesColumn(txn);
         await DatabaseMigrations.addJawsOfTheLionColumn(txn);
       },
+      // v21: Make every character's perk/mastery rows match its class and
+      // variant: backfills pre-v7 masteries (BUG-001) and deletes the hidden
+      // 4.0.x mastery rows (BUG-002). No schema change.
+      20: () => DatabaseMigrations.reconcileCharacterRows(txn),
+    };
+
+    // Legacy data repairs, run just before the step that would fail on that
+    // data. Shipped steps above are never edited; fixes for data they can't
+    // handle go here (see DatabaseMigrations.repairLegacyRows).
+    final preSteps = <int, Future<void> Function()>{
+      6: () => DatabaseMigrations.dropLateV6DevTables(txn),
+      7: () => DatabaseMigrations.repairLegacyRows(txn),
     };
 
     // Run migrations in order for versions > oldVersion
     final sortedVersions = migrations.keys.toList()..sort();
     for (final version in sortedVersions) {
       if (oldVersion <= version) {
+        await preSteps[version]?.call();
         await migrations[version]!();
       }
     }

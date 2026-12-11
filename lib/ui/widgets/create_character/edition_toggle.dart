@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/data/strings.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
@@ -64,22 +64,22 @@ class EditionToggle extends StatelessWidget {
             segments: [
               ButtonSegment(
                 value: GameEdition.gloomhaven,
-                label: const Text('GH'),
+                label: Text(GameEdition.gloomhaven.shortLabel),
                 tooltip: l10n.gloomhaven,
               ),
               ButtonSegment(
                 value: GameEdition.gloomhaven2e,
-                label: const Text('GH2e'),
-                tooltip: 'Gloomhaven 2nd Edition',
+                label: Text(GameEdition.gloomhaven2e.shortLabel),
+                tooltip: l10n.gloomhaven2e,
               ),
               ButtonSegment(
                 value: GameEdition.frosthaven,
-                label: const Text('FH'),
+                label: Text(GameEdition.frosthaven.shortLabel),
                 tooltip: l10n.frosthaven,
               ),
               ButtonSegment(
                 value: GameEdition.jawsOfTheLion,
-                label: const Text('JotL'),
+                label: Text(GameEdition.jawsOfTheLion.shortLabel),
                 tooltip: l10n.jawsOfTheLion,
               ),
             ],

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -41,8 +41,6 @@ void main() {
       extensions: const [
         AppThemeExtension(
           characterPrimary: Color(0xff4e7ec1),
-          characterSecondary: Color(0xff4e7ec1),
-          characterAccent: Color(0xff4e7ec1),
           contrastedPrimary: Color(0xff4e7ec1),
         ),
       ],

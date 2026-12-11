@@ -29,8 +29,8 @@ The app uses Provider with five main models set up in `main.dart`:
 │  └────────┬─────────────────────┘                           │
 │           │                                                 │
 │  ┌────────▼─────────────────────┐                           │
-│  │    CharactersModel           │  ← ProxyProvider          │
-│  │    (depends on ThemeProvider)│                           │
+│  │    CharactersModel           │  ← reads ThemeProvider    │
+│  │    (writes seed color to it) │    once, in create        │
 │  └──────────────────────────────┘                           │
 └─────────────────────────────────────────────────────────────┘
 ```
@@ -104,15 +104,9 @@ Handles app-level navigation state and page management.
 | Property | Type | Default | Description |
 |----------|------|---------|-------------|
 | `pageController` | `PageController` | created | Controls PageView navigation |
-| `page` | `int` | from SharedPrefs | Current page index (0=Town, 1=Characters, 2=Enhancements) |
-| `themeMode` | `ThemeMode` | from SharedPrefs (light/dark) | Theme mode (delegated to ThemeProvider) |
-| `useDefaultFonts` | `bool` | false | Font preference (delegated to ThemeProvider) |
+| `page` | `int` | from SharedPrefs | Current page index: `kTownPageIndex`, `kCharactersPageIndex` or `kCalculatorPageIndex` (`lib/data/constants.dart`). Restored from `initialPage`, clamped to `kCalculatorPageIndex` |
 
-### Methods
-
-| Method | Description |
-|--------|-------------|
-| `updateTheme({ThemeMode? themeMode})` | Update theme with optional notification |
+Theme mode and font preference are owned by `ThemeProvider`, not `AppModel`.
 
 ### State Persistence
 
@@ -152,9 +146,9 @@ The model caches an `EnhancementCostCalculator` instance, invalidating it on any
 | `_enhancerLvl2` | `bool` | false | Cached enhancer level 2 state |
 | `_enhancerLvl3` | `bool` | false | Cached enhancer level 3 state |
 | `_enhancerLvl4` | `bool` | false | Cached enhancer level 4 state |
-| `_enhancement` | `Enhancement?` | null | Currently selected enhancement. Read from SharedPrefs via the bounds-checked `_enhancementFromPrefs()` helper — an out-of-range persisted index (older builds shipped a longer list) yields `null` instead of throwing a `RangeError` during construction |
+| `_enhancement` | `Enhancement?` | null | Currently selected enhancement. Persisted as `Enhancement.key` (`enhancementKey` pref) and read via `_enhancementFromPrefs()`; an unknown key yields `null`. Falls back to the legacy `enhancementType` index (bounds-checked — an out-of-range index from older builds yields `null` instead of a `RangeError` during construction) and migrates it to a key. `resetCost()` and unavailable-in-edition selections clear both formats |
 | `_cardLevel` | `int` | 0 | Target card level (0-8, displayed as 1-9) |
-| `_previousEnhancements` | `int` | 0 | Count of previous enhancements (0-9) |
+| `_previousEnhancements` | `int` | 0 | Count of previous enhancements (0-3) |
 | `_multipleTargets` | `bool` | false | Multi-target multiplier enabled |
 | `_lostNonPersistent` | `bool` | false | Lost action modifier (GH2E/FH) |
 | `_persistent` | `bool` | false | Persistent modifier (FH only) |
@@ -167,16 +161,14 @@ The model caches an `EnhancementCostCalculator` instance, invalidating it on any
 
 ### Getters and Setters
 
-All state properties have getter/setter pairs that write-through to SharedPrefs and trigger `calculateCost()`. UI files should use these instead of accessing SharedPrefs directly.
+Each setter writes through to SharedPrefs, invalidates the cached calculator and notifies listeners **exactly once**, side effects included. Side effects (clearing lost/persistent, locking the multi-target switch) go through private `_write*` helpers that persist and assign without notifying, so a tap never triggers a cascade of rebuilds. UI files should use these setters instead of accessing SharedPrefs directly.
 
 | Property | Type | Setter behavior |
 |----------|------|-----------------|
 | `edition` / `gameEdition=` | `GameEdition` | Write to SharedPrefs, update cache, run `gameVersionToggled()` |
-| `partyBoon` | `bool` | Write to SharedPrefs, update cache, `calculateCost()` |
-| `enhancerLvl2` | `bool` | Write to SharedPrefs, update cache, re-read cascaded lvl3/4, `calculateCost()` |
-| `enhancerLvl3` | `bool` | Write to SharedPrefs, update cache, re-read cascaded lvl2/4, `calculateCost()` |
-| `enhancerLvl4` | `bool` | Write to SharedPrefs, update cache, re-read cascaded lvl2/3, `calculateCost()` |
-| `enhancement` | `Enhancement?` | Current enhancement selection |
+| `partyBoon` | `bool` | Write to SharedPrefs, update cache, notify |
+| `enhancerLvl2` / `enhancerLvl3` / `enhancerLvl4` | `bool` | Via `_setEnhancerLevel(level, value)`: turning a level on turns on every lower level, turning it off turns off every higher level; writes all four levels (L1 included) to SharedPrefs, updates the cache, notifies once |
+| `enhancement` | `Enhancement?` | Read-only; set through `enhancementSelected()` |
 | `cardLevel` | `int` | Card level (0-indexed internally) |
 | `previousEnhancements` | `int` | Previous enhancement count |
 | `multipleTargets` | `bool` | Multi-target state |
@@ -184,7 +176,7 @@ All state properties have getter/setter pairs that write-through to SharedPrefs 
 | `persistent` | `bool` | Persistent modifier state (clears lost) |
 | `temporaryEnhancementMode` | `bool` | Temporary mode state |
 | `hailsDiscount` | `bool` | Hail's discount state |
-| `disableMultiTargetsSwitch` | `bool` | Multi-target toggle lock |
+| `disableMultiTargetsSwitch` | `bool` | Read-only multi-target toggle lock, set by `enhancementSelected()` |
 | `isSheetExpanded` | `bool` | Cost chip expansion |
 
 ### Computed Getters
@@ -201,12 +193,15 @@ All state properties have getter/setter pairs that write-through to SharedPrefs 
 
 | Method | Description |
 |--------|-------------|
-| `calculateCost({notify})` | Recalculate total cost, optionally notify listeners |
-| `resetCost()` | Clear all calculator input fields and reset to defaults |
+| `resetCost()` | Clear the per-card inputs (card level, previous enhancements, selection, multi-target, lost, persistent) via `SharedPrefs().resetCalculatorInputs()`; edition, party boon, temporary mode, Hail's discount and enhancer levels are kept |
 | `reloadFromPrefs()` | Re-read all fields from SharedPrefs (e.g. after backup restore); enhancement selection is read through the bounds-checked `_enhancementFromPrefs()` helper (tolerates an out-of-range persisted index) |
-| `enhancementSelected(Enhancement?)` | Handle enhancement selection with validation |
-| `gameVersionToggled()` | Handle edition change with modifier validation |
-| `getCalculationBreakdown()` | Generate step-by-step cost breakdown |
+| `enhancementSelected(Enhancement)` | Handle enhancement selection with validation; one notify |
+| `gameVersionToggled()` | Handle edition change with modifier validation and re-check the selection; one notify |
+| `getCalculationBreakdown()` | Generate step-by-step cost breakdown (`List<CalculationStep>`) |
+| `enhancementCost(Enhancement?)` | Base cost of any enhancement with multipliers and flat discounts (lets the type selector preview costs). Thin wrapper over `EnhancementCostCalculator.enhancementCost` |
+| `cardLevelPenalty(int level)` | Card level penalty with discounts. Wrapper over `EnhancementCostCalculator.cardLevelPenalty` |
+| `previousEnhancementsPenalty(int count)` | Previous enhancements penalty with discounts. Wrapper over `EnhancementCostCalculator.previousEnhancementsPenalty` |
+| `eligibleForMultipleTargets(Enhancement, {edition})` | Static; delegates to `EnhancementCostCalculator.eligibleForMultipleTargets` |
 
 ### Cost Calculation Flow
 
@@ -250,7 +245,7 @@ All state properties have getter/setter pairs that write-through to SharedPrefs 
 
 All calculator state is persisted via SharedPrefs:
 - `gameEdition` - Selected edition
-- `enhancementType` - Selected enhancement index
+- `enhancementKey` - Selected enhancement (`Enhancement.key`; legacy `enhancementType` index is migrated on first read)
 - `targetCardLvl` - Card level
 - `enhancementsOnTargetAction` - Previous enhancements count
 - `multipleTargetsSelected` - Multi-target toggle
@@ -288,12 +283,11 @@ Personal quest operations are delegated to `PersonalQuestService` (`lib/data/per
 - Perk and mastery state updates
 - Personal quest management (via PersonalQuestService)
 - Theme synchronization with character color
-- Element sheet expansion state
 - Scroll state tracking
 
 ### Dependencies
 
-- `ThemeProvider` (via ProxyProvider) - for color sync
+- `ThemeProvider` (read once in `create`) - for color sync
 - `DatabaseHelper` (singleton) - for persistence
 - `PersonalQuestService` (created internally) - for quest operations
 
@@ -306,27 +300,20 @@ Personal quest operations are delegated to `PersonalQuestService` (`lib/data/per
 | `databaseHelper` | `DatabaseHelper` | singleton | SQLite access |
 | `themeProvider` | `ThemeProvider` | injected | Theme controller |
 | `pageController` | `PageController` | created | Character PageView control |
-| `charScreenScrollController` | `ScrollController` | created | Character sheet scroll |
 | `enhancementCalcScrollController` | `ScrollController` | created | Calculator scroll |
-| `charScrollOffsetNotifier` | `ValueNotifier<double>` | 0 | Character screen scroll offset (drives app bar & header tint) |
+| `charScrollOffsetNotifier` | `ValueNotifier<double>` | 0 | Current character page's scroll offset (drives app bar tint) |
 | `showRetired` | `bool` | from prefs | Show/hide retired characters |
 | `_isEditMode` | `bool` | false | Edit mode state |
-| `_isElementSheetExpanded` | `bool` | false | Element tracker partial expansion |
-| `_isElementSheetFullExpanded` | `bool` | false | Element tracker full expansion |
 | `isScrolledToTop` | `bool` | true | Scroll position tracking |
-| `collapseElementSheetNotifier` | `ValueNotifier<int>` | 0 | Signal to collapse element sheet |
-| `_showAllCharacters` | `bool` | from prefs | Filter characters by active party |
 
 ### Getters
 
 | Getter | Returns | Description |
 |--------|---------|-------------|
-| `characters` | `List<Character>` | Filtered list (respects showRetired and party filter) |
-| `showAllCharacters` | `bool` | Whether to show all characters or filter by party |
-| `isEditMode` | `bool` | Current edit mode state |
-| `isElementSheetExpanded` | `bool` | Partial expansion state |
-| `isElementSheetFullExpanded` | `bool` | Full expansion state |
+| `characters` | `List<Character>` | Filtered list (respects showRetired) |
+| `isEditMode` | `bool` | Current edit mode state (also a setter — see [Edit Mode](#edit-mode)) |
 | `retiredCharactersAreHidden` | `bool` | Inverse of showRetired |
+| `revision` | `int` | Bumped on every notification except a page swipe (`onPageChanged`) or an edit-mode toggle, i.e. whenever character data changes. See [Character Page Rebuilds](#character-page-rebuilds) |
 
 ### Section Expansion State (passthrough to SharedPrefs)
 
@@ -374,29 +361,30 @@ These are simple getter/setter pairs that read/write directly to SharedPrefs wit
 
 | Method | Description |
 |--------|-------------|
-| `togglePerk(perkIndex, isSelected)` | Update perk selection state |
-| `toggleMastery(masteryIndex, isAchieved)` | Update mastery achievement state |
-| `increaseCheckmark()` | Increment check marks (max 18) |
-| `decreaseCheckmark()` | Decrement check marks (min 0) |
+| `togglePerk({characterPerks, perk, value})` | Set `characterPerkIsSelected` on every matching `CharacterPerk` and save |
+| `toggleMastery({characterMasteries, mastery, value})` | Set `characterMasteryAchieved` on every matching `CharacterMastery` and save |
+| `increaseCheckmark(Character)` | Increment check marks (max `Character.maxCheckMarks`, 18) |
+| `decreaseCheckmark(Character)` | Decrement check marks (min 0) |
 
 ### Theme Synchronization
 
 | Method | Description |
 |--------|-------------|
-| `updateThemeForCharacter(Character?)` | Sync theme color to character's class color |
+| `updateThemeForCharacter(ThemeProvider)` | Sync the theme seed color to the current character's class color (black/white when retired, default seed when there are no characters) |
 
 ### Edit Mode
 
-| Method | Description |
-|--------|-------------|
-| `setEditMode(bool)` | Enable/disable edit mode |
+| Property | Description |
+|----------|-------------|
+| `isEditMode` | Getter/setter pair; the setter (`model.isEditMode = true`) updates the state and notifies listeners without bumping `revision`. There is no `setEditMode` method |
 
-### Element Sheet State
+### Character Page Rebuilds
 
-| Method | Description |
-|--------|-------------|
-| `setElementSheetExpanded(bool)` | Set partial expansion |
-| `setElementSheetFullExpanded(bool)` | Set full expansion |
+Character pages stay mounted across swipes, so widgets inside a page must not `watch<CharactersModel>()` (that rebuilt every visited page on each swipe). Instead:
+
+| API | Description |
+|-----|-------------|
+| `context.watchCharacterPage(character)` | `BuildContext` extension (`CharacterPageWatch`). Selects `(this page is in edit mode, revision)`, so it rebuilds on data changes and when this page enters or leaves edit mode, but not on a swipe or another page's edit-mode toggle. Returns whether this page is in edit mode — pass that down rather than reading `model.isEditMode`. Use `read<CharactersModel>()` for the model itself |
 
 ### Toggle Retired Visibility Logic
 
@@ -412,7 +400,6 @@ When toggling `showRetired`, the model calculates the correct navigation target:
 ### State Persistence
 
 - `showRetiredCharacters` key in SharedPrefs
-- `showAllCharacters` key in SharedPrefs
 
 ---
 
@@ -444,7 +431,7 @@ Manages campaign and party CRUD operations, prosperity/reputation state, and act
 | `parties` | `List<Party>` | [] | Parties for active campaign |
 | `activeCampaign` | `Campaign?` | null | Currently selected campaign |
 | `activeParty` | `Party?` | null | Currently selected party |
-| `isEditMode` | `bool` | false | Edit mode state |
+| `isEditMode` | `bool` | false | Edit mode state (property setter, notifies) |
 
 ### Section Expansion State (passthrough to SharedPrefs)
 
@@ -458,7 +445,7 @@ Manages campaign and party CRUD operations, prosperity/reputation state, and act
 | Method | Description |
 |--------|-------------|
 | `loadCampaigns()` | Load all campaigns from database, restore active selection from SharedPrefs |
-| `createCampaign(name, edition, startingProsperity)` | Create campaign and set as active |
+| `createCampaign({name, edition, startingProsperityCheckmarks})` | Create campaign and set as active |
 | `setActiveCampaign(Campaign)` | Switch active campaign, load its parties |
 | `renameCampaign(String name)` | Rename the active campaign |
 | `deleteActiveCampaign()` | Delete active campaign and its parties |
@@ -483,10 +470,13 @@ Manages campaign and party CRUD operations, prosperity/reputation state, and act
 
 | Method | Description |
 |--------|-------------|
-| `createParty(name, startingReputation)` | Create party in active campaign, set as active |
+| `createParty({name, startingReputation})` | Create party in active campaign, set as active |
 | `setActiveParty(Party)` | Switch active party |
 | `renameParty(String name)` | Rename the active party |
 | `deleteActiveParty()` | Delete active party and unlink characters |
+| `updatePartyLocation(String location)` | Set the active party's scenario location and save |
+| `updatePartyNotes(String notes)` | Set the active party's notes and save |
+| `toggleAchievement(String achievement)` | Add the achievement to the active party if absent, remove it if present, and save |
 
 ### Reputation Methods
 
@@ -516,28 +506,33 @@ set cardLevel(int value) {
 }
 ```
 
-### Conditional Notification
+### One Notification per Action
 
-Some methods accept a `notify` parameter to batch updates:
+When an action has side effects, apply them with private helpers that don't notify, then notify once at the end. `EnhancementCalculatorModel` does this:
 
 ```dart
-void calculateCost({bool notify = true}) {
-  // ... calculation logic
-  if (notify) notifyListeners();
+void enhancementSelected(Enhancement selected) {
+  _applyEnhancement(selected); // may clear lost/persistent, lock multi-target
+  _changed(); // invalidate cached calculator + notifyListeners()
 }
 ```
 
-### ProxyProvider Pattern
+### ThemeProvider Dependency
 
-`CharactersModel` depends on `ThemeProvider`, set up via `ProxyProvider`:
+`CharactersModel` writes the selected character's color into `ThemeProvider` but never reacts to theme changes, so it is a plain `ChangeNotifierProvider` that reads `ThemeProvider` once when created:
 
 ```dart
-ProxyProvider<ThemeProvider, CharactersModel>(
-  update: (context, themeProvider, previous) =>
-    previous ?? CharactersModel(themeProvider),
+ChangeNotifierProvider(
+  create: (context) => CharactersModel(
+    showRetired: SharedPrefs().showRetiredCharacters,
+    databaseHelper: DatabaseHelper.instance,
+    themeProvider: context.read<ThemeProvider>(),
+  ),
 )
 ```
 
+`ThemeProvider` must stay declared before it in the `MultiProvider`. The root `Builder` in `GloomhavenApp` is the only `MaterialApp` listener: it `context.watch`es `ThemeProvider` and rebuilds `MaterialApp` with the new themes.
+
 ### Scroll Controller Sharing
 
-Both scroll controllers (`charScreenScrollController`, `enhancementCalcScrollController`) are owned by `CharactersModel` and passed to child widgets for coordinated scroll behavior and app bar animations. `charScrollOffsetNotifier` is a `ValueNotifier<double>` updated by `CharacterScreen._onScroll()` (which fires on both user scrolls and `ScrollMetricsNotification` from section collapse). `GHCAnimatedAppBar` and the character header/chip bar delegates listen to it for tint updates — this ensures tint clears even when Flutter's `correctPixels()` clamps the offset without firing `ScrollController` listeners.
+`enhancementCalcScrollController` is owned by `CharactersModel`. Each `CharacterScreen` owns its own `ScrollController` and offset notifier (pages are kept alive across swipes, so a shared controller would attach to several scroll views and break chip navigation); its header, chip bar and background icon listen to that page-local notifier. `charScrollOffsetNotifier` mirrors the offset of the **current** page only — `CharacterScreen._onScroll()` writes to it when the page is current (on both user scrolls and `ScrollMetricsNotification` from section collapse), and a page re-publishes its offset when it becomes current. `GHCAnimatedAppBar` listens to it for tint — this ensures tint clears even when Flutter's `correctPixels()` clamps the offset without firing `ScrollController` listeners.

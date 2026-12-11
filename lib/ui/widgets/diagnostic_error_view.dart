@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A dependency-free, full-screen error view for surfacing otherwise-invisible
 /// failures (the blank/grey "Flutter error screen") to end users and developers.

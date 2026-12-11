@@ -9,7 +9,7 @@
 /// In view mode, shows a read-only checkbox or progress text.
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
@@ -319,7 +319,7 @@ class _RequirementRowState extends State<RequirementRow> {
       mainAxisSize: MainAxisSize.min,
       children: [
         SizedBox(
-          width: 55,
+          width: progressFieldWidth,
           child: TextField(
             controller: _textController,
             enabled: !widget.isLocked,

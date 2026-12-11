@@ -6,7 +6,7 @@ This document provides a comprehensive reference for all SharedPreferences keys 
 
 ## Overview
 
-The app uses a singleton `SharedPrefs` class with getter/setter properties backed by SharedPreferences. All keys are accessed via instance properties rather than string literals.
+The app uses a singleton `SharedPrefs` class with getter/setter properties backed by SharedPreferences. All keys are accessed via instance properties rather than string literals. The stored key strings are private constants in `_Keys` (named after the property; several values differ for historical reasons, e.g. `previousEnhancements` → `enhancementsOnTargetAction`) and never appear outside `shared_prefs.dart`.
 
 ```dart
 // Usage
@@ -60,7 +60,7 @@ prefs.setPlayerClassIsUnlocked('br', true);
 |-----|------|---------|-------------|
 | `activeCampaignId` | String? | null | UUID of the currently active campaign |
 | `activePartyId` | String? | null | UUID of the currently active party |
-| `showAllCharacters` | bool | true | Show all characters vs filter by active party |
+| `showAllCharacters` | bool | true | Reserved for the Town party filter; not currently read. Still included in backups |
 
 ---
 
@@ -71,8 +71,9 @@ prefs.setPlayerClassIsUnlocked('br', true);
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `gameEdition` | int | 0 | Selected game edition (enum index) |
-| `enhancementType` | int | 0 | Selected enhancement type index |
-| `enhancementsOnTargetAction` | int | 0 | Previous enhancement count (0-9) |
+| `enhancementKey` | String? | null | Selected enhancement as `Enhancement.key` (`'<category>:<name>'`, e.g. `charPlusOne:Move`) |
+| `enhancementType` | int? | null | **Legacy.** Selected enhancement as a list index (0 = no selection). Read once, migrated to `enhancementKey`, then removed |
+| `enhancementsOnTargetAction` | int | 0 | Previous enhancement count (0-3) |
 | `targetCardLvl` | int | 0 | Card level (0-indexed, displayed as 1-9) |
 
 ### Toggle States
@@ -106,49 +107,14 @@ The enhancer levels (Building 44) implement a **cascading lock system** where hi
 | `enhancerLvl3` | bool | false | Level 3 (reduces card level penalties) |
 | `enhancerLvl4` | bool | false | Level 4 (reduces previous enhancement penalties) |
 
-### Cascading Logic
+### Level Rule
 
-**Upgrading (setting true)**: Automatically enables all lower levels
+The `SharedPrefs` setters are plain writes. `EnhancementCalculatorModel._setEnhancerLevel` keeps the levels contiguous (no L3 without L1–L2) and writes all four keys:
 
-```dart
-// Setting Level 3 = true
-enhancerLvl3 = true;
-// Cascade: Lvl2 → true, Lvl1 → true
+- **Turning a level on** turns on every lower level (L3 on → L1, L2 on). Higher levels are unchanged.
+- **Turning a level off** turns off every higher level (L2 off → L3, L4 off). Lower levels are unchanged.
 
-// Setting Level 4 = true
-enhancerLvl4 = true;
-// Cascade: Lvl3 → true, Lvl2 → true, Lvl1 → true
-```
-
-**Downgrading (setting false)**: Automatically disables all higher levels
-
-```dart
-// Setting Level 2 = false
-enhancerLvl2 = false;
-// Cascade: Lvl3 → false, Lvl4 → false
-
-// Setting Level 1 = false
-enhancerLvl1 = false;
-// Cascade: Lvl2 → false, Lvl3 → false, Lvl4 → false
-```
-
-### Implementation Detail
-
-```dart
-set enhancerLvl2(bool value) {
-  _prefs.setBool('enhancerLvl2', value);
-  if (value) {
-    // Upgrading: enable lower level
-    enhancerLvl1 = true;
-  } else {
-    // Downgrading: disable higher levels
-    enhancerLvl3 = false;
-    enhancerLvl4 = false;
-  }
-}
-```
-
-This ensures users can only have contiguous levels (can't have L3 without L1-L2).
+The enhancer dialog only toggles L2–L4. `enhancerLvl1` is written on every L2–L4 toggle, so it stays in backups. The untouched levels are read from SharedPrefs, not the model cache, so a restore that skipped `reloadFromPrefs()` is not overwritten by the next toggle.
 
 ---
 
@@ -165,10 +131,9 @@ This ensures users can only have contiguous levels (can't have L3 without L1-L2)
 
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
-| `initialPage` | int | 0 | Home screen tab on app launch |
+| `initialPage` | int | `kCharactersPageIndex` | Home screen tab on app launch, stored as a raw page index |
 | `currentCharacterIndex` | int | 0 | Selected character page index |
 | `generalExpanded` | bool | true | General section expansion |
-| `personalQuestExpanded` | bool | false | Personal Quest section expansion |
 | `questAndNotesExpanded` | bool | true | Quest & Notes section expansion |
 | `perksAndMasteriesExpanded` | bool | true | Perks & Masteries section expansion |
 | `townDetailsExpanded` | bool | true | Town details section expansion |
@@ -202,29 +167,6 @@ One-time flags to show update dialogs on first launch after update.
 | Key | Type | Default | Description |
 |-----|------|---------|-------------|
 | `showUpdate450Dialog` | bool | true | Show v4.5.0 update dialog |
-
----
-
-## Element Tracker State
-
-Element states for the Gloomhaven 2e+ element tracker sheet.
-
-| Key | Type | Default | Description |
-|-----|------|---------|-------------|
-| `elementEarthState` | int | 0 | Earth element state |
-| `elementFireState` | int | 0 | Fire element state |
-| `elementIceState` | int | 0 | Ice element state |
-| `elementLightState` | int | 0 | Light element state |
-| `elementDarkState` | int | 0 | Dark element state |
-| `elementAirState` | int | 0 | Air element state |
-
-### State Values
-
-| Value | State | Visual |
-|-------|-------|--------|
-| 0 | Gone | Grayed out |
-| 1 | Strong | Fully lit/glowing |
-| 2 | Waning | Fading/dimmed |
 
 ---
 
@@ -271,7 +213,8 @@ This ensures one-time automatic migration for users upgrading from older app ver
 | Method | Description |
 |--------|-------------|
 | `init()` | Async initialization (call in main.dart) |
-| `remove(String key)` | Delete single preference |
+| `clearEnhancementSelection()` | Remove `enhancementKey` and the legacy `enhancementType` |
+| `resetCalculatorInputs()` | Remove the per-card calculator inputs (card level, previous enhancements, selection, both multi-target keys, lost, persistent) for `resetCost()`; edition, party boon, temporary mode, Hail's discount and enhancer levels are kept |
 | `removeAll()` | Clear all preferences |
 | `getPlayerClassIsUnlocked(String classCode)` | Query per-class unlock |
 | `setPlayerClassIsUnlocked(String classCode, bool value)` | Set per-class unlock |
@@ -279,11 +222,15 @@ This ensures one-time automatic migration for users upgrading from older app ver
 ### Example Usage
 
 ```dart
-// In main.dart
-void main() async {
-  WidgetsFlutterBinding.ensureInitialized();
-  await SharedPrefs().init();
-  runApp(MyApp());
+// In main.dart — SharedPrefs().init() is awaited inside runZonedGuarded with a
+// try/catch, so a failure shows DiagnosticErrorView instead of a blank screen.
+// See main.dart for the full startup guard.
+void main() {
+  runZonedGuarded(() async {
+    WidgetsFlutterBinding.ensureInitialized();
+    await SharedPrefs().init();
+    runApp(const GloomhavenApp());
+  }, (error, stack) => debugPrint('$error\n$stack'));
 }
 
 // In widgets
@@ -322,7 +269,7 @@ Old backups (2 elements) are fully supported — the third element is simply abs
 | Category | Keys |
 |----------|------|
 | `settings` | darkTheme, useDefaultFonts, primaryClassColor, showRetiredCharacters, showAllCharacters, hideCustomClassesWarningMessage, envelopeX, envelopeV |
-| `calculator` | gameEdition, enhancementType, enhancementsOnTargetAction, targetCardLvl, disableMultiTargetsSwitch, multipleTargetsSelected, temporaryEnhancementMode, partyBoon, lostNonPersistent, persistent, hailsDiscount |
+| `calculator` | gameEdition, enhancementKey (legacy backups: enhancementType), enhancementsOnTargetAction, targetCardLvl, disableMultiTargetsSwitch, multipleTargetsSelected, temporaryEnhancementMode, partyBoon, lostNonPersistent, persistent, hailsDiscount |
 | `enhancerLevels` | enhancerLvl1, enhancerLvl2, enhancerLvl3, enhancerLvl4 |
 | `classUnlocks` | Dynamic keys (class codes) for locked classes only |
 | `town` | activeCampaignId, activePartyId |
@@ -334,7 +281,6 @@ Old backups (2 elements) are fully supported — the third element is simply abs
 | `clearOldPrefs` | Legacy cleanup flag, not user state |
 | `initialPage` | Transient navigation state |
 | `generalExpanded` | Transient UI state |
-| `personalQuestExpanded` | Transient UI state |
 | `questAndNotesExpanded` | Transient UI state |
 | `perksAndMasteriesExpanded` | Transient UI state |
 | `townDetailsExpanded` | Transient UI state |
@@ -343,18 +289,27 @@ Old backups (2 elements) are fully supported — the third element is simply abs
 | `showUpdate*Dialog` | One-time dialog flags |
 | `isUSRegion` | Device-specific locale detection |
 | `gloomhavenMode` | Legacy key (migrated to `gameEdition`) |
-| `element*State` | Transient game session state |
 
-### Enhancer Level Cascade Bypass
+### Enhancer Levels on Import
 
-During import, enhancer levels are written directly via `_sharedPrefs.setBool()` instead of using the property setters. This bypasses the cascading logic (where setting lvl3=true auto-enables lvl1 and lvl2) because the backup data is already self-consistent.
+Import writes enhancer levels exactly as stored. It does not go through the calculator model, so the level rule (where turning on lvl3 also turns on lvl1 and lvl2) is not applied, because the backup data is already self-consistent.
 
 ### Methods
 
 | Method | Description |
 |--------|-------------|
 | `exportForBackup()` | Returns categorized `Map<String, dynamic>` of all backed-up prefs |
-| `importFromBackup(Map<String, dynamic>)` | Applies backup data; missing categories are skipped |
+| `BackupPrefs.parse(Map<String, dynamic>)` | Validates backup prefs without writing; throws `BackupException` on a wrong-typed value or a category that isn't a map |
+| `applyBackupPrefs(BackupPrefs)` | Writes validated prefs |
+| `importFromBackup(Map<String, dynamic>)` | `parse` then `apply`; missing categories are skipped |
+
+### Import Validation
+
+`restoreBackup` calls `BackupPrefs.parse` before touching the database and applies the result only after the database transaction commits, so a bad settings value rejects the whole restore.
+
+- A wrong-typed value rejects the import.
+- Unknown keys are ignored, including `classUnlocks` keys that aren't locked classes this version knows.
+- Out-of-range `gameEdition`, `targetCardLvl` (0–8) and `enhancementsOnTargetAction` (0–3) values are skipped and keep their current value.
 
 ---
 

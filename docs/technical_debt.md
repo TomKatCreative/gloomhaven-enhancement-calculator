@@ -70,15 +70,23 @@ Patterns that aren't single-file problems but affect the codebase broadly.
 
 ### ~~Hardcoded Magic Numbers~~ — RESOLVED
 
-> **Audited 2026-04-29**: The values flagged previously in `element_tracker_sheet.dart` and `expandable_cost_chip.dart` (`0.065`, `0.14`, `100.0`, `56.0`, `468.0`, etc.) are now defined as named file-private `static const` fields with semantic names (e.g., `_collapsedSize`, `_cardMaxWidth`, `_blurFadeThreshold`, `_chipHeight`). These satisfy the constants policy — local naming is the correct encapsulation for widget-specific values.
+> **Audited 2026-04-29**: The values flagged previously in `expandable_cost_chip.dart` (and the since-removed element tracker sheet) (`0.065`, `0.14`, `100.0`, `56.0`, `468.0`, etc.) are now defined as named file-private `static const` fields with semantic names (e.g., `_collapsedSize`, `_cardMaxWidth`, `_blurFadeThreshold`, `_chipHeight`). These satisfy the constants policy — local naming is the correct encapsulation for widget-specific values.
+>
+> **Re-audited 2026-10-20 (CQ-25):** the 2026-04-29 audit missed about 50 inline literals across `lib/ui`, so this item was not really resolved until CQ-25 swept them into `constants.dart` (or file-private named consts for one-off timings). The theme builder's type scale now uses the `fontSize*` constants. What is left is deliberate: `DiagnosticErrorView` (dependency-free by design), the glyph-alignment nudges in `element_stack_icon.dart` and the stats-row icon overlays (`stats_section.dart`, `card_details_card.dart`), and the `GOAL` icon, which carries an explicit one-time-exception comment.
 
-### `asset_config.dart` (995 lines)
+### `asset_config.dart` (990 lines)
 
 400+ asset definitions with no way to detect unused assets and no path validation.
 
 ### ~~SVG `<style>` Tags~~ — RESOLVED
 
 > **Fixed** (2026-02-16): Four SVG files contained `<style>` elements that `flutter_svg` cannot parse, causing console warnings ("unhandled element `<style/>`"). Removed empty `<style></style>` from `prosperity.svg` and `persist.svg`. Inlined CSS class fills as `fill` attributes in `xp_2.svg` and `shardrender.svg`.
+
+### Observability — No Remote Crash Reporting
+
+The app has **no remote crash/error reporting** (no Sentry/Crashlytics/Firebase). Field failures are invisible unless a user manually reports and screenshots them — the v4.6.x launch crash (an unbounded `EnhancementData.enhancements[index]` read from SharedPrefs that threw during provider construction, above the `Scaffold`) shipped undetected and could only be diagnosed after a user described the symptom.
+
+> **Partially mitigated (v4.6.1, 2026-07-12)**: `main()` now installs `ErrorWidget.builder` + `runZonedGuarded` + a guarded `SharedPrefs().init()` and renders an on-screen, screenshot-able `DiagnosticErrorView` instead of a blank grey screen (see `docs/viewmodels_reference.md` → "App Entry & Startup Guard"). **Remaining gap**: no automatic/remote capture (a field crash still requires the user to send a screenshot), and `DiagnosticErrorView` itself has no widget test.
 
 ---
 
@@ -94,12 +102,16 @@ Code that is no longer needed but remains in the repo.
 | `masteries_repository_legacy.dart` | 394 | Only referenced by DB migrations v5-v17 |
 | `legacy_perk.dart` | ~37 | Only referenced by dead legacy repositories |
 | `legacy_mastery.dart` | small | Only referenced by dead legacy repositories |
+| `perk_and_mastery_constants.dart` | ~50 | Frozen text fragments for `perks_repository_legacy.dart` |
+| `legacy_definition_rows.dart` | ~55 | Column constants and `toLegacyRow` serializers for the v8–v18 definition tables |
+
+All of these live in `lib/data/migrations/`.
 
 These legacy files are **required for database migration** from older schema versions (v5–v17). They cannot be removed without breaking upgrades for users on older app versions. The migration code references them to populate/transform definition tables before v19 drops those tables.
 
 ### ~~Unused `fromMap()` Constructors~~ — RESOLVED
 
-> **Deleted** (2026-02-16): Removed `Perk.fromMap()` and `Mastery.fromMap()`. Both hardcoded `number = 0` and were never called since definitions moved to repositories. `toMap()` methods kept (used by migrations). `LabeledTextField` also removed (dead code) — file renamed to `section_label.dart` containing only the used `SectionLabel` widget.
+> **Deleted** (2026-02-16): Removed `Perk.fromMap()` and `Mastery.fromMap()`. Both hardcoded `number = 0` and were never called since definitions moved to repositories. `toMap()` methods kept (used by migrations); CQ-12 later moved them to `toLegacyRow` extensions in `lib/data/migrations/`. `LabeledTextField` also removed (dead code) — file renamed to `section_label.dart` containing only the used `SectionLabel` widget.
 
 ---
 
@@ -155,7 +167,6 @@ These use 130+ local `const` string aliases to reduce duplication. Changing game
 
 - **`AppThemeBuilder`** (350 lines) — Manual theme caching via `_lightThemeCache`/`_darkThemeCache` maps that may be unnecessary given Flutter's built-in theme computation.
 - **`InfoDialog`** (401 lines) — 8+ private configuration methods with a switch statement that could be data-driven.
-- **`ElementTrackerSheet`** (453 lines) — 3 expansion states with hardcoded size values.
 - **`ExpandableCostChip`** (482 lines) — Handles collapsed chip, expanded card, 3-layer blur, and scroll animation in one widget.
 - **`ClassSelectorScreen`** (561 lines) — Complex filtering/search with SearchDelegate pattern.
 - **`EnhancementCalculatorScreen`** (650 lines) — Overly nested widget structure; `setState({})` called in build callback.

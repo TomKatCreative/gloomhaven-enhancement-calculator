@@ -1,9 +1,12 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 
+import 'package:gloomhaven_enhancement_calc/data/perks/perks_repository.dart';
 import 'package:gloomhaven_enhancement_calc/data/player_classes/character_constants.dart';
+import 'package:gloomhaven_enhancement_calc/data/player_classes/player_class_constants.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/models/player_class.dart';
+import 'package:gloomhaven_enhancement_calc/models/resource.dart';
 
 import '../helpers/test_data.dart';
 
@@ -46,15 +49,8 @@ void main() {
     test('all Frosthaven resources default to 0', () {
       final character = TestData.createCharacter();
 
-      expect(character.resourceHide, equals(0));
-      expect(character.resourceMetal, equals(0));
-      expect(character.resourceLumber, equals(0));
-      expect(character.resourceArrowvine, equals(0));
-      expect(character.resourceAxenut, equals(0));
-      expect(character.resourceRockroot, equals(0));
-      expect(character.resourceFlamefruit, equals(0));
-      expect(character.resourceCorpsecap, equals(0));
-      expect(character.resourceSnowthistle, equals(0));
+      expect(character.resources.keys, unorderedEquals(Resource.values));
+      expect(character.resources.values, everyElement(0));
     });
 
     test('isRetired defaults to false', () {
@@ -290,8 +286,9 @@ void main() {
       );
       original.id = 5;
       original.notes = 'Round trip notes';
-      original.resourceHide = 3;
-      original.resourceMetal = 2;
+      for (final resource in Resource.values) {
+        original.resources[resource] = resource.index + 1;
+      }
 
       final map = original.toMap();
       final restored = Character.fromMap(map);
@@ -316,8 +313,7 @@ void main() {
         restored.playerClass.classCode,
         equals(original.playerClass.classCode),
       );
-      expect(restored.resourceHide, equals(original.resourceHide));
-      expect(restored.resourceMetal, equals(original.resourceMetal));
+      expect(restored.resources, equals(original.resources));
     });
   });
 
@@ -450,6 +446,25 @@ void main() {
       expect(perks3 - perks0, equals(1));
       expect(perks6 - perks3, equals(1));
     });
+
+    test('every 3 checkmarks grant a perk, across the full range', () {
+      const perksFromCheckMarks = [
+        0, 0, 0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 4, 4, 4, 5, 5, 5, 6, //
+      ];
+      final base = Character.maximumPerks(
+        TestData.createCharacter(checkMarks: 0),
+      );
+      for (var checkMarks = 0; checkMarks <= 18; checkMarks++) {
+        expect(
+          Character.maximumPerks(
+                TestData.createCharacter(checkMarks: checkMarks),
+              ) -
+              base,
+          perksFromCheckMarks[checkMarks],
+          reason: '$checkMarks checkmarks',
+        );
+      }
+    });
   });
 
   group('Character Model - Level Calculation', () {
@@ -554,6 +569,19 @@ void main() {
       expect(character.checkMarkProgress, equals(1));
     });
 
+    test('checkMarkProgress cycles 1-3 across the full range', () {
+      const progress = [
+        0, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, 1, 2, 3, //
+      ];
+      for (var checkMarks = 0; checkMarks <= 18; checkMarks++) {
+        expect(
+          TestData.createCharacter(checkMarks: checkMarks).checkMarkProgress,
+          progress[checkMarks],
+          reason: '$checkMarks checkmarks',
+        );
+      }
+    });
+
     test('pocketItemsAllowed calculation at various levels', () {
       // Level 1 (0 XP) → 1/2 rounded = 1
       expect(TestData.createCharacter(xp: 0).pocketItemsAllowed, equals(1));
@@ -602,6 +630,43 @@ void main() {
       );
 
       expect(character.shouldShowMasteries, isFalse);
+    });
+
+    // The getter is derived from MasteriesRepository. This pins which class ×
+    // variant pairs show masteries, so a change to the repository that adds
+    // or removes them for an existing class is a reviewed diff here. A newly
+    // added mastery-less class also fails, and belongs in the base list.
+    test('matches the known mastery rule for every class and variant', () {
+      // Base variants of the GH, JotL and Crimson Scales classes, and the
+      // custom classes without masteries. Every other variant with perks
+      // (Frosthaven crossover, Gloomhaven 2e) has masteries.
+      const baseWithoutMasteries = {
+        ...{'br', 'ti', 'sw', 'sc', 'ch', 'mt', 'sk', 'qm', 'su', 'ns'},
+        ...{'ph', 'be', 'ss', 'ds', 'sb', 'el', 'bt', 'bs', 'dv'},
+        ...{'dl', 'hc', 'rg', 'vw'},
+        ...{'aa', 'af', 'bb', 'bp', 'cg', 'ct', 'fk', 'hf', 'hp'},
+        ...{'incarnate', 'ln', 'mf', 'rimehearth', 'rm', 'shardrender'},
+        ...{'scr', 'ssl', 'tempest', 'thornreaper', 'vanquisher'},
+        ...{'bm', 'fb', 'rw'},
+      };
+
+      for (final pc in PlayerClasses.playerClasses) {
+        for (final variant in Variant.values) {
+          if (PerksRepository.getPerkIds(pc.classCode, variant).isEmpty) {
+            continue;
+          }
+          final character = TestData.createCharacter(
+            playerClass: pc,
+            variant: variant,
+          );
+          expect(
+            character.shouldShowMasteries,
+            variant != Variant.base ||
+                !baseWithoutMasteries.contains(pc.classCode),
+            reason: '${pc.classCode}/${variant.name}',
+          );
+        }
+      }
     });
   });
 

@@ -1,32 +1,28 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/theme/theme_config.dart';
 import 'package:gloomhaven_enhancement_calc/theme/theme_extensions.dart';
 import 'package:gloomhaven_enhancement_calc/utils/color_utils.dart';
 
 class AppThemeBuilder {
-  /// The dark surface color for the Android system navigation bar.
-  /// Note: This matches M3's default dark surface color.
-  static const Color darkSurface = Color(0xff1c1b1f);
-
-  // Content-addressed theme cache. The key is `ThemeConfig.hashCode`, and
-  // ThemeConfig is immutable with `==` defined over all theme inputs
-  // (seedColor, useDarkMode, useDefaultFonts). A given config always
-  // produces the same theme, so the cache cannot go stale — no
-  // invalidation API is needed.
-  static final Map<int, ThemeData> _lightThemeCache = {};
-  static final Map<int, ThemeData> _darkThemeCache = {};
+  // Content-addressed theme cache, keyed by the config itself. ThemeConfig is
+  // immutable with `==` defined over all theme inputs (seedColor, useDarkMode,
+  // useDefaultFonts), so two configs that merely share a hash code never share
+  // a theme. A given config always produces the same theme, so the cache
+  // cannot go stale — no invalidation API is needed.
+  static final Map<ThemeConfig, ThemeData> _lightThemeCache = {};
+  static final Map<ThemeConfig, ThemeData> _darkThemeCache = {};
 
   static ThemeData buildLightTheme(ThemeConfig config) {
     return _lightThemeCache.putIfAbsent(
-      config.hashCode,
+      config,
       () => _buildTheme(config: config, brightness: Brightness.light),
     );
   }
 
   static ThemeData buildDarkTheme(ThemeConfig config) {
     return _darkThemeCache.putIfAbsent(
-      config.hashCode,
+      config,
       () => _buildTheme(config: config, brightness: Brightness.dark),
     );
   }
@@ -74,8 +70,13 @@ class AppThemeBuilder {
     );
 
     final textTheme = config.useDefaultFonts
-        ? _buildDefaultTextTheme(brightness)
-        : _buildCustomTextTheme(brightness);
+        ? _buildTextTheme(brightness, bodyFont: inter, displayFont: inter)
+        : _buildTextTheme(
+            brightness,
+            bodyFont: nyala,
+            displayFont: pirataOne,
+            displayLetterSpacing: 1.5,
+          );
 
     return ThemeData(
       useMaterial3: true,
@@ -88,6 +89,15 @@ class AppThemeBuilder {
       highlightColor: Colors.transparent,
       hoverColor: Colors.transparent,
       splashFactory: NoSplash.splashFactory,
+
+      // MaterialApp's defaults, set explicitly. A nested Theme with no
+      // selection colors inherits the app's, and every Text depends on them,
+      // so each character page (see CharacterPageTheme) would rebuild all its
+      // text whenever the app color changes on a swipe.
+      textSelectionTheme: TextSelectionThemeData(
+        selectionColor: colorScheme.primary.withValues(alpha: 0.4),
+        cursorColor: colorScheme.primary,
+      ),
 
       // Component themes
       inputDecorationTheme: InputDecorationTheme(
@@ -125,7 +135,10 @@ class AppThemeBuilder {
           borderSide: BorderSide(color: colorScheme.error),
         ),
         focusedErrorBorder: OutlineInputBorder(
-          borderSide: BorderSide(color: colorScheme.error, width: 2.0),
+          borderSide: BorderSide(
+            color: colorScheme.error,
+            width: focusedBorderThickness,
+          ),
         ),
 
         // Disabled state
@@ -241,8 +254,6 @@ class AppThemeBuilder {
       extensions: [
         AppThemeExtension(
           characterPrimary: primaryColor,
-          characterSecondary: primaryColor,
-          characterAccent: _adjustColor(primaryColor, brightness),
           contrastedPrimary: ColorUtils.ensureContrast(
             primaryColor,
             colorScheme.surface,
@@ -252,113 +263,79 @@ class AppThemeBuilder {
     );
   }
 
-  /// Builds the complete M3 TextTheme for default fonts mode (Inter).
+  /// Builds the complete M3 TextTheme.
   ///
   /// Based on M3 type scale, scaled up for better readability in this app.
   /// Display/Headline sizes kept at M3 defaults; Body/Label/Title scaled ~1.3x.
-  static TextTheme _buildDefaultTextTheme(Brightness brightness) {
+  /// [displayFont] is used only for displayMedium (character names); every
+  /// other style uses [bodyFont].
+  static TextTheme _buildTextTheme(
+    Brightness brightness, {
+    required String bodyFont,
+    required String displayFont,
+    double? displayLetterSpacing,
+  }) {
     final shadow = _textShadow(brightness);
 
     return TextTheme(
       // Display - large hero text (M3 defaults)
-      displayLarge: const TextStyle(fontSize: 59, fontFamily: inter),
+      displayLarge: TextStyle(
+        fontSize: fontSizeDisplayLarge,
+        fontFamily: bodyFont,
+      ),
       displayMedium: TextStyle(
-        fontSize: 47,
-        fontFamily: inter,
+        fontSize: fontSizeDisplayMedium,
+        fontFamily: displayFont,
+        letterSpacing: displayLetterSpacing,
         shadows: shadow,
       ),
-      displaySmall: const TextStyle(fontSize: 38, fontFamily: inter),
+      displaySmall: TextStyle(
+        fontSize: fontSizeDisplaySmall,
+        fontFamily: bodyFont,
+      ),
       // Headline - screen/section titles (M3 defaults)
-      headlineLarge: const TextStyle(fontSize: 34, fontFamily: inter),
-      headlineMedium: const TextStyle(fontSize: 30, fontFamily: inter),
-      headlineSmall: const TextStyle(fontSize: 26, fontFamily: inter),
+      headlineLarge: TextStyle(
+        fontSize: fontSizeHeadlineLarge,
+        fontFamily: bodyFont,
+      ),
+      headlineMedium: TextStyle(
+        fontSize: fontSizeHeadlineMedium,
+        fontFamily: bodyFont,
+      ),
+      headlineSmall: TextStyle(
+        fontSize: fontSizeHeadlineSmall,
+        fontFamily: bodyFont,
+      ),
       // Title - smaller titles, emphasized text (scaled up)
-      titleLarge: const TextStyle(fontSize: 24, fontFamily: inter),
-      titleMedium: const TextStyle(
-        fontSize: 20,
-        fontFamily: inter,
+      titleLarge: TextStyle(fontSize: fontSizeTitleLarge, fontFamily: bodyFont),
+      titleMedium: TextStyle(
+        fontSize: fontSizeTitleMedium,
+        fontFamily: bodyFont,
         fontWeight: FontWeight.w500,
       ),
-      titleSmall: const TextStyle(
-        fontSize: 18,
-        fontFamily: inter,
+      titleSmall: TextStyle(
+        fontSize: fontSizeTitleSmall,
+        fontFamily: bodyFont,
         fontWeight: FontWeight.w500,
       ),
       // Body - main reading text (scaled up for readability)
-      bodyLarge: const TextStyle(fontSize: 24, fontFamily: inter),
-      bodyMedium: const TextStyle(fontSize: 22, fontFamily: inter),
-      bodySmall: const TextStyle(fontSize: 20, fontFamily: inter),
+      bodyLarge: TextStyle(fontSize: fontSizeBodyLarge, fontFamily: bodyFont),
+      bodyMedium: TextStyle(fontSize: fontSizeBodyMedium, fontFamily: bodyFont),
+      bodySmall: TextStyle(fontSize: fontSizeBodySmall, fontFamily: bodyFont),
       // Label - buttons, captions, annotations (scaled up)
-      labelLarge: const TextStyle(
-        fontSize: 18,
-        fontFamily: inter,
+      labelLarge: TextStyle(
+        fontSize: fontSizeLabelLarge,
+        fontFamily: bodyFont,
         fontWeight: FontWeight.w500,
       ),
-      labelMedium: const TextStyle(
-        fontSize: 16,
-        fontFamily: inter,
+      labelMedium: TextStyle(
+        fontSize: fontSizeLabelMedium,
+        fontFamily: bodyFont,
         fontWeight: FontWeight.w500,
       ),
-      labelSmall: const TextStyle(
-        fontSize: 14,
-        fontFamily: inter,
-        fontWeight: FontWeight.w500,
-      ),
-    );
-  }
-
-  /// Builds the complete M3 TextTheme for custom fonts mode.
-  ///
-  /// Based on M3 type scale, scaled up for better readability in this app.
-  /// - displayMedium: PirataOne (decorative game font for character names)
-  /// - All others: Nyala (readable game-themed font)
-  static TextTheme _buildCustomTextTheme(Brightness brightness) {
-    final shadow = _textShadow(brightness);
-
-    return TextTheme(
-      // Display
-      displayLarge: const TextStyle(fontSize: 59, fontFamily: nyala),
-      displayMedium: TextStyle(
-        fontSize: 47,
-        fontFamily: pirataOne,
-        letterSpacing: 1.5,
-        shadows: shadow,
-      ),
-      displaySmall: const TextStyle(fontSize: 38, fontFamily: nyala),
-      // Headline
-      headlineLarge: const TextStyle(fontSize: 34, fontFamily: nyala),
-      headlineMedium: const TextStyle(fontSize: 30, fontFamily: nyala),
-      headlineSmall: const TextStyle(fontSize: 26, fontFamily: nyala),
-      // Title
-      titleLarge: const TextStyle(fontSize: 24, fontFamily: nyala),
-      titleMedium: const TextStyle(
-        fontSize: 20,
-        fontFamily: nyala,
-        fontWeight: FontWeight.w500,
-      ),
-      titleSmall: const TextStyle(
-        fontSize: 18,
-        fontFamily: nyala,
-        fontWeight: FontWeight.w500,
-      ),
-      // Body
-      bodyLarge: const TextStyle(fontSize: 24, fontFamily: nyala),
-      bodyMedium: const TextStyle(fontSize: 22, fontFamily: nyala),
-      bodySmall: const TextStyle(fontSize: 20, fontFamily: nyala),
-      // Label
-      labelLarge: const TextStyle(
-        fontSize: 18,
-        fontFamily: nyala,
-        fontWeight: FontWeight.w500,
-      ),
-      labelMedium: const TextStyle(
-        fontSize: 16,
-        fontFamily: nyala,
-        fontWeight: FontWeight.w500,
-      ),
-      labelSmall: const TextStyle(
-        fontSize: 14,
-        fontFamily: nyala,
+      labelSmall: TextStyle(
+        fontSize: fontSizeLabelSmall,
+        fontFamily: bodyFont,
         fontWeight: FontWeight.w500,
       ),
     );
@@ -372,28 +349,10 @@ class AppThemeBuilder {
         : [
             Shadow(
               color: Colors.black.withValues(alpha: 0.35),
-              blurRadius: 4,
-              offset: const Offset(0, 2),
+              blurRadius: textShadowBlurRadius,
+              offset: shadowOffset,
             ),
           ];
-  }
-
-  static Color _adjustColor(Color color, Brightness brightness) {
-    // Create lighter/darker variants based on brightness
-    return brightness == Brightness.dark
-        ? _lighten(color, 10)
-        : _darken(color, 10);
-  }
-
-  static Color _darken(Color color, [int percent = 10]) {
-    assert(1 <= percent && percent <= 100);
-    final f = 1 - percent / 100;
-    return Color.fromARGB(
-      (color.a * 255).round(),
-      (color.r * f * 255).round(),
-      (color.g * f * 255).round(),
-      (color.b * f * 255).round(),
-    );
   }
 
   static Color _lighten(Color color, [int percent = 10]) {

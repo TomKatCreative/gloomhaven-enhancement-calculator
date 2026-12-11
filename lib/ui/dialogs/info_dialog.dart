@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
@@ -308,7 +308,7 @@ List<Widget> _enhancementIcons(List<Enhancement> enhancements) {
         (e) => Padding(
           padding: const EdgeInsets.only(right: tinyPadding),
           child: ThemedSvg(
-            assetKey: e.assetKey!,
+            assetKey: e.assetKey,
             height: iconSizeLarge,
             width: iconSizeLarge,
           ),

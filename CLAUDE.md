@@ -8,11 +8,12 @@ Standard Flutter workflow — see `pubspec.yaml` for dependencies, `flutter test
 
 ## Git Branching Strategy
 
-**IMPORTANT:** Always start new development work by branching from `dev`, not `master`.
+**IMPORTANT:** Commit development work directly to `dev`, never `master`. Don't create feature branches.
 
 - **`master`** - Production-ready code only. Only merge in when preparing a production release.
 - **`dev`** - Main development branch. Pushes auto-deploy to Google Play's internal testing track via `.github/workflows/deploy-internal.yml`.
-- **Feature branches** - Branch from `dev`, merge back to `dev` when complete.
+
+**CI builds what you tested.** `pubspec.lock` is committed and CI runs `flutter pub get --enforce-lockfile`, then `flutter analyze` and `flutter test`, on the Flutter version pinned in the workflow (keep it equal to your local one). Debug builds and tests never run R8, so after a dependency or toolchain upgrade, check a `flutter build apk --release` on a device: plugins that call Kotlin through `package:jni` need the keep rules in `android/app/proguard-rules.pro`.
 
 ### Common Git Commands
 
@@ -31,19 +32,11 @@ git diff lib/ui/screens/file.dart --stat
 
 ### State Management: Provider + ChangeNotifier
 
-Five models registered in `main.dart`:
-
-```
-ThemeProvider              → Theme colors, dark mode, font preferences
-AppModel                   → Page navigation, app-level UI state
-EnhancementCalculatorModel → Calculator page state
-TownModel                  → Campaign/party CRUD, prosperity, reputation
-CharactersModel            → Character CRUD, perk/mastery state (via ProxyProvider)
-```
+Models are registered in `main.dart`; `CharactersModel` is handed `ThemeProvider` at creation and pushes character colors into it.
 
 ### Data Persistence
 
-- **SQLite** (`sqflite`) — Characters, perks, masteries, campaigns, parties (schema v19; see Feature Flags).
+- **SQLite** (`sqflite`) — Characters, perks, masteries, campaigns, parties (schema v21; see Feature Flags).
 - **SharedPreferences** — App settings, theme, calculator state. Singleton wrapper at `lib/shared_prefs.dart`.
 
 ### Feature Flags
@@ -56,48 +49,21 @@ const bool kTownSheetEnabled = false;
 
 | Flag | What it gates |
 |------|---------------|
-| `kTownSheetEnabled` | Town tab in bottom nav, TownScreen page, Campaigns/Parties DB tables, TownModel initialization, page index mapping (characters=0→1, calculator=1→2) |
+| `kTownSheetEnabled` | Town tab in bottom nav, TownScreen page, Campaigns/Parties DB tables, TownModel initialization, page indices (`kTownPageIndex`, `kCharactersPageIndex`, `kCalculatorPageIndex` in `constants.dart`) |
 
-**Database versioning**: Production schema is v19 (Personal Quests with 24 GH + 23 FH quests; Perks/Masteries/PersonalQuests definition tables dropped — loaded from repositories). When `kTownSheetEnabled` is `true`, Campaigns/Parties tables and `PartyId` column on Characters are created on fresh installs (will need a numbered migration when the flag ships).
+**Database versioning**: Production schema is v21 (v19: Personal Quests (the repository now holds 105 across 5 editions), Perks/Masteries/PersonalQuests definition tables dropped — loaded from repositories; v20: `ShowResources` and `IsJawsOfTheLion` columns on Characters; v21: no schema change, reconciles perk/mastery rows with each character's class and variant). When `kTownSheetEnabled` is `true`, Campaigns/Parties tables and `PartyId` column on Characters are created on fresh installs (will need a numbered migration when the flag ships).
+
+**Migration safety**: every schema version back to v1 is upgrade-tested by `test/migration/` (frozen historical schemas + real backups in `test/fixtures/`). Any schema change MUST follow `docs/database_migration_testing.md#adding-a-migration`; `tripwire_test` fails until the outgoing schema is frozen. Fixes for old data that breaks a shipped step go in `_runMigrations`' `preSteps` map, never in the shipped step. Known data bugs: `docs/known_data_bugs.md`.
 
 ## Key Domain Concepts
 
-### Game Editions (ClassCategory)
-
-```dart
-enum ClassCategory {
-  gloomhaven,      // Original Gloomhaven
-  jawsOfTheLion,   // Starter set
-  frosthaven,      // Sequel
-  crimsonScales,   // Fan expansion
-  custom,          // User-created
-  mercenaryPacks,  // Standalone character packs
-}
-```
-
 ### Class Variants
 
-Some classes have different names/perks across game editions:
-
-```dart
-enum Variant { base, frosthavenCrossover, gloomhaven2E, v2, v3, v4 }
-```
-
-Example: "Brute" in base game → "Bruiser" in Gloomhaven 2e.
-
-### Character Data Flow
-
-1. `PlayerClass` — Static class definition (race, name, classCode, perks).
-2. `Character` — Instance of a class (name, level, XP, gold, retirements).
-3. `CharacterPerk` / `CharacterMastery` — Join tables tracking which perks/masteries are checked.
+Some classes have different names/perks across game editions (`Variant` enum). Example: "Brute" in base game → "Bruiser" in Gloomhaven 2e.
 
 ### Game Editions (GameEdition)
 
-The enhancement calculator and character creation use `GameEdition` to apply edition-specific rules:
-
-```dart
-enum GameEdition { gloomhaven, gloomhaven2e, frosthaven, jawsOfTheLion }
-```
+`ClassCategory` groups classes by release; `GameEdition` (used by the enhancement calculator and character creation) applies edition-specific rules:
 
 **Starting Character Rules by Edition:**
 
@@ -188,13 +154,6 @@ Class icons use `ClassCodes` constants as keys, never string literals like `'br'
 
 Flutter's `gen_l10n` system. Currently English (default) and Portuguese.
 
-```dart
-import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
-
-Text(AppLocalizations.of(context).close)
-Text(AppLocalizations.of(context).pocketItemsAllowed(count))  // with parameters
-```
-
 To add a string: edit `lib/l10n/app_en.arb` (template), translate in `app_pt.arb`, run `flutter gen-l10n`.
 
 **Not localized by design**: `strings.dart` (markdown w/ inline icons), `perks_repository.dart` (perk text w/ placeholders), discount marker symbols (`†`, `‡`, `§`, `*`).
@@ -206,7 +165,8 @@ Project docs live in `/docs`. Key reference files:
 - `docs/technical_debt.md` — current debt landscape, refactor history.
 - `docs/database_schema.md`, `docs/models_reference.md`, `docs/viewmodels_reference.md`, `docs/shared_prefs_keys.md` — code references.
 - `docs/enhancement_rules.md`, `docs/perk_format_reference.md`, `docs/game_text_parser.md` — domain rules.
-- `docs/element_tracker.md`, `docs/calculator_widgets.md`, `docs/dialogs.md`, `docs/screens.md`, `docs/theme_system.md` — feature/widget docs.
+- `docs/database_migration_testing.md`, `docs/known_data_bugs.md`, `docs/data_integrity_roadmap.md` — migration/backup test harness, the data bugs it found, and the plan to fix them.
+- `docs/calculator_widgets.md`, `docs/dialogs.md`, `docs/screens.md`, `docs/theme_system.md` — feature/widget docs.
 - `docs/TODO.md` — task tracking.
 - `docs/releases.md` — release history.
 
@@ -215,7 +175,7 @@ When creating new docs: place in `/docs`, use `snake_case.md`. `README.md` and `
 ## Tips for AI Assistants
 
 1. **NEVER commit or push without explicit instructions.** No `git commit`, `git push`, or PRs unless asked.
-2. **Branch from `dev`**, not `master`. Pushes to `dev` auto-deploy to internal testing.
+2. **Work directly on `dev`**, not `master`, with no feature branches. Pushes to `dev` auto-deploy to internal testing.
 3. **Push back on bad ideas.** If a request isn't technically sound, suggest a better approach instead of just executing.
 4. **Run `dart format .` and `flutter test`** after code changes. Run targeted tests for the area touched (`test/models/`, `test/viewmodels/`, `test/widgets/`).
 5. **Pre-push doc & test audit.** Before pushing to `dev`, check that modified models/methods are reflected in `docs/models_reference.md` and `docs/viewmodels_reference.md`, and that tests cover new/changed methods. Flag gaps.

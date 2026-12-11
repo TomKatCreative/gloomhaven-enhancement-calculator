@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
@@ -37,8 +37,9 @@ class _StatsAndResourcesCardState extends State<StatsAndResourcesCard> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final l10n = AppLocalizations.of(context);
-    final model = context.watch<CharactersModel>();
-    final canEdit = model.isEditMode && !widget.character.isRetired;
+    final canEdit =
+        context.watchCharacterPage(widget.character) &&
+        !widget.character.isRetired;
 
     return CollapsibleSectionCard(
       sectionKey: widget.sectionKey,

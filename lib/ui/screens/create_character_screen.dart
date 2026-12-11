@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/theme/theme_extensions.dart';
 import 'package:gloomhaven_enhancement_calc/utils/color_utils.dart';
@@ -114,7 +114,9 @@ class CreateCharacterScreenState extends State<CreateCharacterScreen> {
                   if (edition == GameEdition.jawsOfTheLion) {
                     // JotL characters always start at level 1 and have no
                     // resources, personal quests, or retirement mechanic.
-                    _selectedLevel = 1;
+                    _selectedLevel = edition.maxStartingLevel(
+                      _selectedProsperityLevel,
+                    );
                     _previousRetirements = 0;
                     _showResources = false;
                     _selectedPersonalQuestId = null;

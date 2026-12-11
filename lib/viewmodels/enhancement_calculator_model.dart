@@ -16,6 +16,10 @@
 /// it on any state change. Computed properties ([totalCost], [showCost],
 /// [getCalculationBreakdown]) delegate to the cached calculator.
 ///
+/// Every public mutation notifies listeners exactly once. Side effects such
+/// as clearing the persistent modifier go through private `_write*` helpers,
+/// which persist and assign without notifying.
+///
 /// ## State Persistence
 ///
 /// All calculator state is persisted via [SharedPrefs] for session continuity.
@@ -27,7 +31,7 @@
 /// - `docs/viewmodels_reference.md` for full documentation
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'package:gloomhaven_enhancement_calc/data/enhancement_data.dart';
 import 'package:gloomhaven_enhancement_calc/models/calculation_step.dart';
@@ -39,7 +43,6 @@ import 'package:gloomhaven_enhancement_calc/shared_prefs.dart';
 /// Manages enhancement calculator state and delegates cost calculations
 /// to [EnhancementCostCalculator].
 ///
-/// Use [calculateCost] to recalculate after state changes.
 /// Use [getCalculationBreakdown] to get step-by-step cost breakdown for UI.
 class EnhancementCalculatorModel with ChangeNotifier {
   EnhancementCalculatorModel() {
@@ -47,19 +50,27 @@ class EnhancementCalculatorModel with ChangeNotifier {
     _invalidateCalculator();
   }
 
-  /// Reads the persisted enhancement selection, guarding against a stored index
-  /// that is out of range for the current [EnhancementData.enhancements] list.
+  /// Reads the persisted enhancement selection by its stable
+  /// [Enhancement.key], returning null for a missing or unknown key.
   ///
-  /// Older app versions shipped a longer enhancement list, so an index
-  /// persisted back then can exceed the current list length after an update.
-  /// Indexing directly would throw a `RangeError` while this model is
-  /// constructed — and since the model is built above the app's [Scaffold],
-  /// that surfaces as a blank/grey screen with no app bar. Returns null (no
-  /// selection) for a missing or out-of-range index, matching a fresh state.
+  /// Falls back to the legacy `enhancementType` list index for users who
+  /// haven't run this version yet, and migrates it to a key. The index is
+  /// range-checked: older app versions shipped a longer enhancement list, and
+  /// indexing directly would throw a `RangeError` while this model is
+  /// constructed — since the model is built above the app's [Scaffold], that
+  /// surfaces as a blank/grey screen with no app bar.
   static Enhancement? _enhancementFromPrefs() {
+    final key = SharedPrefs().enhancementKey;
+    if (key != null) return EnhancementData.byKey(key);
+
     final index = SharedPrefs().enhancementTypeIndex;
-    if (index > 0 && index < EnhancementData.enhancements.length) {
-      return EnhancementData.enhancements[index];
+    SharedPrefs().enhancementTypeIndex = null;
+    if (index != null &&
+        index > 0 &&
+        index < EnhancementData.enhancements.length) {
+      final enhancement = EnhancementData.enhancements[index];
+      SharedPrefs().enhancementKey = enhancement.key;
+      return enhancement;
     }
     return null;
   }
@@ -74,6 +85,12 @@ class EnhancementCalculatorModel with ChangeNotifier {
       _cachedCalculator ??= _buildCalculator();
 
   void _invalidateCalculator() => _cachedCalculator = null;
+
+  /// Invalidates the cached calculator and notifies listeners once.
+  void _changed() {
+    _invalidateCalculator();
+    notifyListeners();
+  }
 
   EnhancementCostCalculator _buildCalculator() {
     return EnhancementCostCalculator(
@@ -150,43 +167,45 @@ class EnhancementCalculatorModel with ChangeNotifier {
   set partyBoon(bool value) {
     SharedPrefs().partyBoon = value;
     _partyBoon = value;
-    calculateCost();
+    _changed();
   }
 
   /// Returns the enhancer level 2 state.
   bool get enhancerLvl2 => _enhancerLvl2;
 
-  set enhancerLvl2(bool value) {
-    SharedPrefs().enhancerLvl2 = value;
-    _enhancerLvl2 = value;
-    // SharedPrefs cascade may have changed lvl3/4, re-read them
-    _enhancerLvl3 = SharedPrefs().enhancerLvl3;
-    _enhancerLvl4 = SharedPrefs().enhancerLvl4;
-    calculateCost();
-  }
+  set enhancerLvl2(bool value) => _setEnhancerLevel(2, value);
 
   /// Returns the enhancer level 3 state.
   bool get enhancerLvl3 => _enhancerLvl3;
 
-  set enhancerLvl3(bool value) {
-    SharedPrefs().enhancerLvl3 = value;
-    _enhancerLvl3 = value;
-    // SharedPrefs cascade may have changed lvl2/4, re-read them
-    _enhancerLvl2 = SharedPrefs().enhancerLvl2;
-    _enhancerLvl4 = SharedPrefs().enhancerLvl4;
-    calculateCost();
-  }
+  set enhancerLvl3(bool value) => _setEnhancerLevel(3, value);
 
   /// Returns the enhancer level 4 state.
   bool get enhancerLvl4 => _enhancerLvl4;
 
-  set enhancerLvl4(bool value) {
-    SharedPrefs().enhancerLvl4 = value;
-    _enhancerLvl4 = value;
-    // SharedPrefs cascade may have changed lvl2/3, re-read them
-    _enhancerLvl2 = SharedPrefs().enhancerLvl2;
-    _enhancerLvl3 = SharedPrefs().enhancerLvl3;
-    calculateCost();
+  set enhancerLvl4(bool value) => _setEnhancerLevel(4, value);
+
+  /// Sets enhancer [level] and keeps the others consistent: each level needs
+  /// the ones below it, so turning one on turns on every lower level and
+  /// turning one off turns off every higher level. All four levels are
+  /// persisted (level 1 has no toggle but is kept for backups).
+  ///
+  /// The untouched levels come from SharedPrefs rather than the cache, so a
+  /// restore that wrote new levels without [reloadFromPrefs] isn't undone.
+  void _setEnhancerLevel(int level, bool value) {
+    bool resolve(int other, bool current) {
+      if (other == level) return value;
+      if (value && other < level) return true;
+      if (!value && other > level) return false;
+      return current;
+    }
+
+    final prefs = SharedPrefs();
+    prefs.enhancerLvl1 = resolve(1, prefs.enhancerLvl1);
+    prefs.enhancerLvl2 = _enhancerLvl2 = resolve(2, prefs.enhancerLvl2);
+    prefs.enhancerLvl3 = _enhancerLvl3 = resolve(3, prefs.enhancerLvl3);
+    prefs.enhancerLvl4 = _enhancerLvl4 = resolve(4, prefs.enhancerLvl4);
+    _changed();
   }
 
   /// Whether the party boon currently affects cost calculation.
@@ -235,7 +254,7 @@ class EnhancementCalculatorModel with ChangeNotifier {
   set cardLevel(int cardLevel) {
     SharedPrefs().targetCardLvl = cardLevel;
     _cardLevel = cardLevel;
-    calculateCost();
+    _changed();
   }
 
   int get previousEnhancements => _previousEnhancements;
@@ -243,41 +262,26 @@ class EnhancementCalculatorModel with ChangeNotifier {
   set previousEnhancements(int previousEnhancements) {
     SharedPrefs().previousEnhancements = previousEnhancements;
     _previousEnhancements = previousEnhancements;
-    calculateCost();
+    _changed();
   }
 
   Enhancement? get enhancement => _enhancement;
 
-  set enhancement(Enhancement? enhancement) {
-    if (enhancement != null) {
-      SharedPrefs().enhancementTypeIndex = EnhancementData.enhancements.indexOf(
-        enhancement,
-      );
-    }
-    _enhancement = enhancement;
-  }
-
   bool get multipleTargets => _multipleTargets;
 
   set multipleTargets(bool value) {
-    SharedPrefs().multipleTargetsSwitch = value;
-    _multipleTargets = value;
-    calculateCost();
+    _writeMultipleTargets(value);
+    _changed();
   }
 
   bool get disableMultiTargetsSwitch => _disableMultiTargetsSwitch;
-
-  set disableMultiTargetsSwitch(bool value) {
-    SharedPrefs().disableMultiTargetSwitch = value;
-    _disableMultiTargetsSwitch = value;
-  }
 
   bool get temporaryEnhancementMode => _temporaryEnhancementMode;
 
   set temporaryEnhancementMode(bool value) {
     SharedPrefs().temporaryEnhancementMode = value;
     _temporaryEnhancementMode = value;
-    calculateCost();
+    _changed();
   }
 
   bool get hailsDiscount => _hailsDiscount;
@@ -285,29 +289,56 @@ class EnhancementCalculatorModel with ChangeNotifier {
   set hailsDiscount(bool value) {
     SharedPrefs().hailsDiscount = value;
     _hailsDiscount = value;
-    calculateCost();
+    _changed();
   }
 
   bool get lostNonPersistent => _lostNonPersistent;
 
   set lostNonPersistent(bool value) {
     if (value) {
-      persistent = false;
+      _writePersistent(false);
     }
-    SharedPrefs().lostNonPersistent = value;
-    _lostNonPersistent = value;
-    calculateCost();
+    _writeLost(value);
+    _changed();
   }
 
   bool get persistent => _persistent;
 
   set persistent(bool value) {
     if (value) {
-      lostNonPersistent = false;
+      _writeLost(false);
     }
+    _writePersistent(value);
+    _changed();
+  }
+
+  // ===========================================================================
+  // Private writers (persist and assign without notifying)
+  // ===========================================================================
+
+  void _writeEnhancement(Enhancement enhancement) {
+    SharedPrefs().enhancementKey = enhancement.key;
+    _enhancement = enhancement;
+  }
+
+  void _writeMultipleTargets(bool value) {
+    SharedPrefs().multipleTargetsSwitch = value;
+    _multipleTargets = value;
+  }
+
+  void _writeDisableMultiTargets(bool value) {
+    SharedPrefs().disableMultiTargetSwitch = value;
+    _disableMultiTargetsSwitch = value;
+  }
+
+  void _writeLost(bool value) {
+    SharedPrefs().lostNonPersistent = value;
+    _lostNonPersistent = value;
+  }
+
+  void _writePersistent(bool value) {
     SharedPrefs().persistent = value;
     _persistent = value;
-    calculateCost();
   }
 
   // ===========================================================================
@@ -344,17 +375,6 @@ class EnhancementCalculatorModel with ChangeNotifier {
   // State mutation methods
   // ===========================================================================
 
-  /// Invalidates the cached calculator and optionally notifies listeners.
-  ///
-  /// Call this after external state changes (e.g. EnhancerDialog writing
-  /// directly to SharedPrefs) to pick up the new values.
-  void calculateCost({bool notify = true}) {
-    _invalidateCalculator();
-    if (notify) {
-      notifyListeners();
-    }
-  }
-
   /// Resets all calculator state to defaults and clears SharedPrefs.
   void resetCost() {
     _cardLevel = 0;
@@ -364,16 +384,8 @@ class EnhancementCalculatorModel with ChangeNotifier {
     _disableMultiTargetsSwitch = false;
     _lostNonPersistent = false;
     _persistent = false;
-    SharedPrefs().remove('targetCardLvl');
-    SharedPrefs().remove('enhancementsOnTargetAction');
-    SharedPrefs().remove('enhancementType');
-    SharedPrefs().remove('disableMultiTargetsSwitch');
-    SharedPrefs().remove('multipleTargetsSelected');
-    SharedPrefs().remove('enhancementCost');
-    SharedPrefs().remove('lostNonPersistent');
-    SharedPrefs().remove('persistent');
-    _invalidateCalculator();
-    notifyListeners();
+    SharedPrefs().resetCalculatorInputs();
+    _changed();
   }
 
   /// Re-reads all fields from SharedPrefs and recalculates.
@@ -398,75 +410,70 @@ class EnhancementCalculatorModel with ChangeNotifier {
     _temporaryEnhancementMode = SharedPrefs().temporaryEnhancementMode;
     _hailsDiscount = SharedPrefs().hailsDiscount;
 
-    calculateCost();
+    _changed();
   }
 
   /// Handles edition change with modifier validation.
   void gameVersionToggled() {
     // Clear persistent if switching to an edition that doesn't support it
-    if (!_gameEdition.hasPersistentModifier && persistent) {
-      persistent = false;
+    if (!_gameEdition.hasPersistentModifier && _persistent) {
+      _writePersistent(false);
     }
 
     // Clear lostNonPersistent if switching to an edition that doesn't support it
-    if (!_gameEdition.hasLostModifier && lostNonPersistent) {
-      lostNonPersistent = false;
+    if (!_gameEdition.hasLostModifier && _lostNonPersistent) {
+      _writeLost(false);
     }
 
-    if (enhancement != null) {
-      enhancementSelected(enhancement!);
+    final selected = _enhancement;
+    if (selected != null) {
+      _applyEnhancement(selected);
     }
-    notifyListeners();
+    _changed();
   }
 
   /// Handles enhancement selection with edition-specific validation.
   void enhancementSelected(Enhancement selectedEnhancement) {
+    _applyEnhancement(selectedEnhancement);
+    _changed();
+  }
+
+  /// Applies [selectedEnhancement] and its side effects without notifying.
+  void _applyEnhancement(Enhancement selectedEnhancement) {
     final edition = _gameEdition;
 
     // Handle the case where the user has an enhancement selected that's not
-    // available in the current edition (e.g., Disarm in GH2E/FH, Ward in GH,
-    // Regenerate in GH2E)
+    // available in the current edition (e.g., Disarm in GH2E/FH, Ward in GH)
     if (!EnhancementData.isAvailableInEdition(selectedEnhancement, edition)) {
       _enhancement = null;
-      SharedPrefs().remove('enhancementType');
-      notifyListeners();
+      SharedPrefs().clearEnhancementSelection();
       return;
     }
 
-    switch (selectedEnhancement.category) {
-      case EnhancementCategory.target:
-        // Target: multi-target applies in GH only
-        multipleTargets = edition.multiTargetAppliesToAll;
-        disableMultiTargetsSwitch = true;
-        break;
-      case EnhancementCategory.hex:
-        multipleTargets = false;
-        disableMultiTargetsSwitch = true;
-        break;
-      case EnhancementCategory.anyElem:
-      case EnhancementCategory.specElem:
-        // Elements: multi-target applies in GH only
-        if (!edition.multiTargetAppliesToAll) {
-          multipleTargets = false;
-          disableMultiTargetsSwitch = true;
-        } else {
-          disableMultiTargetsSwitch = false;
-        }
-        break;
-      case EnhancementCategory.summonPlusOne:
-        persistent = false;
-        // GH2E: "not a summon action" - summon stats never get lost discount
-        // FH: Lost discount can apply if action is lost but not persistent
-        if (!edition.hasPersistentModifier) {
-          lostNonPersistent = false;
-        }
-        disableMultiTargetsSwitch = false;
-        break;
-      default:
-        disableMultiTargetsSwitch = false;
-        break;
+    final eligible = eligibleForMultipleTargets(
+      selectedEnhancement,
+      edition: edition,
+    );
+    if (selectedEnhancement.category == EnhancementCategory.target) {
+      // Target always targets multiple: the multiplier applies in GH only
+      _writeMultipleTargets(eligible);
+      _writeDisableMultiTargets(true);
+    } else if (!eligible) {
+      // Hex, and elements outside GH
+      _writeMultipleTargets(false);
+      _writeDisableMultiTargets(true);
+    } else {
+      _writeDisableMultiTargets(false);
     }
-    enhancement = selectedEnhancement;
-    calculateCost();
+
+    if (selectedEnhancement.category == EnhancementCategory.summonPlusOne) {
+      _writePersistent(false);
+      // GH2E: "not a summon action" - summon stats never get lost discount
+      // FH: Lost discount can apply if action is lost but not persistent
+      if (!edition.hasPersistentModifier) {
+        _writeLost(false);
+      }
+    }
+    _writeEnhancement(selectedEnhancement);
   }
 }

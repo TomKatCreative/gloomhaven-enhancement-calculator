@@ -1,5 +1,5 @@
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/models/perk/character_perk.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/check_row_divider.dart';
@@ -34,7 +34,8 @@ class PerkRowState extends State<PerkRow> {
 
   @override
   Widget build(BuildContext context) {
-    CharactersModel charactersModel = context.watch<CharactersModel>();
+    final isEditMode = context.watchCharacterPage(widget.character);
+    final charactersModel = context.read<CharactersModel>();
 
     // Build perkIds if not already done
     if (perkIds.isEmpty) {
@@ -47,7 +48,7 @@ class PerkRowState extends State<PerkRow> {
       details: widget.perks.first.perkDetails,
       leadingBuilder: (contentHeight) => [
         widget.perks[0].grouped
-            ? _buildGroupedCheckboxes(context, charactersModel)
+            ? _buildGroupedCheckboxes(context, charactersModel, isEditMode)
             : Row(
                 children: List.generate(widget.perks.length, (index) {
                   final characterPerk = _findCharacterPerk(
@@ -56,7 +57,7 @@ class PerkRowState extends State<PerkRow> {
                   if (characterPerk == null) return const SizedBox.shrink();
                   return ConditionalCheckbox(
                     value: characterPerk.characterPerkIsSelected,
-                    isEditMode: charactersModel.isEditMode,
+                    isEditMode: isEditMode,
                     isRetired: widget.character.isRetired,
                     onChanged: (bool value) => charactersModel.togglePerk(
                       characterPerks: widget.character.characterPerks,
@@ -79,6 +80,7 @@ class PerkRowState extends State<PerkRow> {
   Widget _buildGroupedCheckboxes(
     BuildContext context,
     CharactersModel charactersModel,
+    bool isEditMode,
   ) {
     final allSelected = _allPerksSelected();
     final borderColor = allSelected
@@ -86,7 +88,7 @@ class PerkRowState extends State<PerkRow> {
         : Theme.of(context).dividerTheme.color!;
 
     return Container(
-      margin: const EdgeInsets.only(right: 6, left: 1),
+      margin: const EdgeInsets.only(right: compactPadding, left: 1),
       decoration: BoxDecoration(
         color: allSelected
             ? Theme.of(context).colorScheme.primary.withValues(alpha: 0.15)
@@ -101,7 +103,7 @@ class PerkRowState extends State<PerkRow> {
           return Checkbox(
             visualDensity: VisualDensity.compact,
             value: characterPerk.characterPerkIsSelected,
-            onChanged: charactersModel.isEditMode && !widget.character.isRetired
+            onChanged: isEditMode && !widget.character.isRetired
                 ? (bool? value) {
                     if (value != null) {
                       charactersModel.togglePerk(

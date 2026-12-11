@@ -1,13 +1,13 @@
 import 'dart:async';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/utils/color_utils.dart';
 import 'package:gloomhaven_enhancement_calc/utils/themed_svg.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
-import 'package:gloomhaven_enhancement_calc/models/resource_field.dart';
+import 'package:gloomhaven_enhancement_calc/models/resource.dart';
 import 'package:gloomhaven_enhancement_calc/theme/theme_extensions.dart';
 import 'package:gloomhaven_enhancement_calc/ui/dialogs/add_subtract_dialog.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/resource_card.dart';
@@ -89,7 +89,7 @@ class _StatsSectionState extends State<StatsSection> {
   Widget build(BuildContext context) {
     final charactersModel = context.read<CharactersModel>();
     final isEditMode =
-        context.watch<CharactersModel>().isEditMode &&
+        context.watchCharacterPage(widget.character) &&
         !widget.character.isRetired;
 
     // Edit mode: Show XP and Gold with external labels, plus Battle Goals and Pocket
@@ -160,7 +160,7 @@ class _StatsSectionState extends State<StatsSection> {
                     ),
                   ),
                   SizedBox(
-                    width: 40,
+                    width: xpLabelWidth,
                     child: Text(
                       '${Character.xpForNextLevel(Character.level(widget.character.xp))}',
                       textAlign: TextAlign.start,
@@ -285,12 +285,10 @@ class _StatsSectionState extends State<StatsSection> {
                     widget.character.xp.toString(),
                     style: Theme.of(context).textTheme.bodyLarge,
                   ),
-                  Consumer<CharactersModel>(
-                    builder: (_, charactersModel, _) => Text(
-                      ' / ${Character.xpForNextLevel(Character.level(widget.character.xp))}',
-                      style: Theme.of(context).textTheme.labelMedium?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
+                  Text(
+                    ' / ${Character.xpForNextLevel(Character.level(widget.character.xp))}',
+                    style: Theme.of(context).textTheme.labelMedium?.copyWith(
+                      color: Theme.of(context).colorScheme.onSurfaceVariant,
                     ),
                   ),
                 ],
@@ -420,7 +418,10 @@ class ResourcesContent extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final charactersModel = context.read<CharactersModel>();
-    final canEdit = charactersModel.isEditMode && !character.isRetired;
+    final isEditMode = context.select<CharactersModel, bool>(
+      (m) => m.isEditMode && m.currentCharacter?.uuid == character.uuid,
+    );
+    final canEdit = isEditMode && !character.isRetired;
     final iconColor = ColorUtils.ensureContrast(
       theme.extension<AppThemeExtension>()!.characterPrimary,
       theme.colorScheme.surfaceContainerHigh,
@@ -458,21 +459,23 @@ class ResourcesContent extends StatelessWidget {
     required Color iconColor,
     required bool canEdit,
   }) {
-    return resourceFields.map((fieldData) {
+    final l10n = AppLocalizations.of(context);
+    return Resource.displayOrder.map((resource) {
+      final name = resource.label(l10n);
       return ResourceCard(
-        name: fieldData.name,
-        assetKey: fieldData.assetKey,
+        name: name,
+        assetKey: resource.assetKey,
         iconColor: iconColor,
-        count: fieldData.getter(character),
+        count: character.resources[resource]!,
         onTap: canEdit
             ? () => ResourceStepperSheet.show(
                 context: context,
-                name: fieldData.name,
-                assetKey: fieldData.assetKey,
+                name: name,
+                assetKey: resource.assetKey,
                 iconColor: iconColor,
-                initialCount: fieldData.getter(character),
+                initialCount: character.resources[resource]!,
                 onCountChanged: (newCount) {
-                  fieldData.setter(character, newCount);
+                  character.resources[resource] = newCount;
                   charactersModel.updateCharacter(character);
                 },
               )

@@ -1,9 +1,8 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
-import 'package:gloomhaven_enhancement_calc/utils/color_utils.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
-import 'package:gloomhaven_enhancement_calc/ui/widgets/class_icon_svg.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/character/character_header_delegates.dart';
+import 'package:gloomhaven_enhancement_calc/ui/widgets/character/class_icon_backdrop.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/character/perks_and_masteries_card.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/character/quest_and_notes_card.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/character/stats_and_resources_card.dart';
@@ -18,7 +17,8 @@ class CharacterScreen extends StatefulWidget {
   State<CharacterScreen> createState() => _CharacterScreenState();
 }
 
-class _CharacterScreenState extends State<CharacterScreen> {
+class _CharacterScreenState extends State<CharacterScreen>
+    with AutomaticKeepAliveClientMixin {
   // Section keys for scroll-to and scroll-spy (one per chip)
   final _sectionKeys = {
     for (final s in CharacterSection.values) s: GlobalKey(),
@@ -32,32 +32,62 @@ class _CharacterScreenState extends State<CharacterScreen> {
     CharacterSection.general,
   );
 
-  late ScrollController _scrollController;
-  late ValueNotifier<double> _scrollOffsetNotifier;
+  // Each page owns its scroll state: pages are kept alive across swipes, so a
+  // shared controller would end up attached to several scroll views at once.
+  final ScrollController _scrollController = ScrollController();
+
+  // This page's offset, driving its own header, chip bar and background icon.
+  final ValueNotifier<double> _scrollOffsetNotifier = ValueNotifier(0);
+
+  // The model's offset notifier drives the app bar, which belongs to whichever
+  // page is current, so only the current page writes to it.
+  late final ValueNotifier<double> _appBarOffsetNotifier;
+  late final CharactersModel _charactersModel;
+  bool _isCurrentPage = false;
   bool _isScrollSpyEnabled = true;
 
   @override
   void initState() {
     super.initState();
-    final model = context.read<CharactersModel>();
-    _scrollController = model.charScreenScrollController;
-    _scrollOffsetNotifier = model.charScrollOffsetNotifier;
+    _charactersModel = context.read<CharactersModel>();
+    _appBarOffsetNotifier = _charactersModel.charScrollOffsetNotifier;
     _scrollController.addListener(_onScroll);
+    // A listener rather than a select: becoming current changes nothing this
+    // page draws, so it must not rebuild the page on every swipe.
+    _charactersModel.addListener(_syncCurrentPage);
+    _syncCurrentPage();
   }
 
   @override
   void dispose() {
-    _scrollController.removeListener(_onScroll);
+    _charactersModel.removeListener(_syncCurrentPage);
+    _scrollController.dispose();
+    _scrollOffsetNotifier.dispose();
     _activeSectionNotifier.dispose();
     super.dispose();
   }
 
   void _onScroll() {
-    // Guard against brief multi-attachment during character transitions
-    if (_scrollController.positions.length != 1) return;
+    if (!_scrollController.hasClients) return;
     _scrollOffsetNotifier.value = _scrollController.offset;
+    if (_isCurrentPage) _appBarOffsetNotifier.value = _scrollController.offset;
     if (!_isScrollSpyEnabled) return;
     _updateActiveSection();
+  }
+
+  /// Hands this page's offset to the app bar when the page becomes current,
+  /// since a kept-alive page may come back already scrolled.
+  void _syncCurrentPage() {
+    final isCurrent =
+        _charactersModel.currentCharacter?.uuid == widget.character.uuid;
+    if (isCurrent == _isCurrentPage) return;
+    _isCurrentPage = isCurrent;
+    if (!isCurrent) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _isCurrentPage) {
+        _appBarOffsetNotifier.value = _scrollOffsetNotifier.value;
+      }
+    });
   }
 
   void _updateActiveSection() {
@@ -146,64 +176,46 @@ class _CharacterScreenState extends State<CharacterScreen> {
     _isScrollSpyEnabled = true;
   }
 
+  // Without this, PageView disposes/rebuilds this page's whole subtree
+  // (including perk checkboxes) on every swipe past the cache extent.
+  @override
+  bool get wantKeepAlive => true;
+
   @override
   Widget build(BuildContext context) {
-    final model = context.watch<CharactersModel>();
-    final isSheetExpanded = model.isElementSheetExpanded;
-    final screenHeight = MediaQuery.of(context).size.height;
-
-    final double bottomPadding = isSheetExpanded
-        ? screenHeight * sheetExpandedSize
-        : fabBottomClearance;
-
+    super.build(context);
+    final isEditMode = context.watchCharacterPage(widget.character);
     final hasMasteries = widget.character.characterMasteries.isNotEmpty;
     final hasQuestOrNotes =
         !widget.character.isRetired ||
         widget.character.personalQuest != null ||
         widget.character.notes.isNotEmpty;
-    final theme = Theme.of(context);
 
     return Stack(
       children: [
         // Background class icon — extends through transparent header and nav bar.
-        // Fades from 15% → 0% opacity as the header collapses. `range` is the
-        // header's collapse distance (maxExtent − minExtent); `progress` is how
-        // far through that range the user has scrolled. Hidden in edit mode
-        // (non-retired) where the header + chip bar are fully opaque.
-        Positioned(
-          right: -32,
-          top: -45,
-          height:
-              CharacterHeaderDelegate.viewModeMaxHeight(widget.character) +
-              chipBarHeight +
-              75,
-          width: 260,
-          child: ListenableBuilder(
-            listenable: _scrollOffsetNotifier,
-            child: ClassIconSvg(
-              playerClass: widget.character.playerClass,
-              color: ColorUtils.ensureContrast(
-                widget.character.getEffectiveColor(theme.brightness),
-                theme.colorScheme.surface,
-              ),
-            ),
-            builder: (context, child) {
-              final isFixedHeader =
-                  model.isEditMode && !widget.character.isRetired;
-              if (isFixedHeader) {
-                return const Opacity(opacity: 0, child: SizedBox.shrink());
-              }
-              final range =
-                  CharacterHeaderDelegate.viewModeMaxHeight(widget.character) -
-                  CharacterHeaderDelegate.minHeight;
-              final offset = _scrollOffsetNotifier.value;
-              final progress = (offset / range).clamp(0.0, 1.0);
-              return Opacity(
-                opacity: (0.15 * (1 - progress)).clamp(0.0, 0.15),
-                child: child,
-              );
-            },
-          ),
+        // Fades out as the header collapses. `range` is the header's collapse
+        // distance (maxExtent − minExtent); `progress` is how far through that
+        // range the user has scrolled. Hidden in edit mode (non-retired) where
+        // the header + chip bar are fully opaque.
+        ListenableBuilder(
+          listenable: _scrollOffsetNotifier,
+          builder: (context, _) {
+            final isFixedHeader = isEditMode && !widget.character.isRetired;
+            final headerHeight = CharacterHeaderDelegate.viewModeMaxHeight(
+              widget.character,
+            );
+            final range = headerHeight - CharacterHeaderDelegate.minHeight;
+            final progress = (_scrollOffsetNotifier.value / range).clamp(
+              0.0,
+              1.0,
+            );
+            return ClassIconBackdrop(
+              character: widget.character,
+              headerHeight: headerHeight,
+              collapseProgress: isFixedHeader ? 1.0 : progress,
+            );
+          },
         ),
         NotificationListener<ScrollMetricsNotification>(
           onNotification: (notification) {
@@ -218,7 +230,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                 pinned: true,
                 delegate: CharacterHeaderDelegate(
                   character: widget.character,
-                  isEditMode: model.isEditMode,
+                  isEditMode: isEditMode,
                   scrollOffsetNotifier: _scrollOffsetNotifier,
                 ),
               ),
@@ -232,7 +244,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                   onSectionTapped: _scrollToSection,
                   hasMasteries: hasMasteries,
                   hasQuestOrNotes: hasQuestOrNotes,
-                  isEditMode: model.isEditMode && !widget.character.isRetired,
+                  isEditMode: isEditMode && !widget.character.isRetired,
                 ),
               ),
               // STATS & RESOURCES
@@ -283,7 +295,7 @@ class _CharacterScreenState extends State<CharacterScreen> {
                 ),
               ),
               // BOTTOM PADDING
-              SliverToBoxAdapter(child: SizedBox(height: bottomPadding)),
+              SliverToBoxAdapter(child: SizedBox(height: fabBottomClearance)),
             ],
           ),
         ),

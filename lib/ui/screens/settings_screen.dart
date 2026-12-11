@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:font_awesome_flutter/font_awesome_flutter.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
@@ -65,7 +65,7 @@ class SettingsScreenState extends State<SettingsScreen> {
                 const BackupSettingsSection(),
                 const DebugSettingsSection(),
                 // Extra padding to scroll content above bottom sheet
-                const SizedBox(height: 160),
+                const SizedBox(height: settingsBottomClearance),
               ],
             ),
           ),
@@ -163,32 +163,10 @@ class _SettingsBottomSheet extends StatelessWidget {
         ),
         IconButton(
           icon: const Icon(Icons.email),
-          onPressed: () => _sendSupportEmail(context),
+          tooltip: AppLocalizations.of(context).contactDeveloper,
+          onPressed: sendSupportEmail,
         ),
       ],
-    );
-  }
-
-  Future<void> _sendSupportEmail(BuildContext context) async {
-    final deviceInfo = await getDeviceInfo();
-    final appVersion = '${packageInfo.version}+${packageInfo.buildNumber}';
-
-    final emailBody =
-        '''
-App Version: $appVersion
-Platform: ${Platform.isIOS ? 'iOS' : 'Android'}
-  $deviceInfo
-
---- Please describe your issue or provide your feedback below ---
-
-''';
-
-    await launchURL(
-      Uri.parse(
-        'mailto:tomkatcreative@gmail.com'
-        '?subject=${Uri.encodeComponent('GHC Support & Feedback')}'
-        '&body=${Uri.encodeComponent(emailBody)}',
-      ),
     );
   }
 

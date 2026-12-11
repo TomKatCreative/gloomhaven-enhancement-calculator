@@ -6,11 +6,12 @@
 /// - Edit mode state
 /// - Perk and mastery selection
 /// - Theme synchronization with character colors
-/// - Element tracker sheet expansion state
 ///
 /// ## Provider Dependencies
 ///
-/// This model depends on [ThemeProvider] via ProxyProvider for color sync.
+/// This model is handed [ThemeProvider] at creation (a plain
+/// `ChangeNotifierProvider` in `main.dart` reads it once) and pushes the
+/// selected character's color into it.
 /// It also uses [DatabaseHelper] singleton for SQLite persistence.
 ///
 /// ## Character Filtering
@@ -37,12 +38,13 @@
 /// - `docs/viewmodels_reference.md` for full documentation
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_helper_interface.dart';
 import 'package:gloomhaven_enhancement_calc/data/masteries/masteries_repository.dart';
 import 'package:gloomhaven_enhancement_calc/data/perks/perks_repository.dart';
 import 'package:gloomhaven_enhancement_calc/data/personal_quest_service.dart';
 import 'package:gloomhaven_enhancement_calc/data/personal_quests/personal_quests_repository.dart';
+import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/data/player_classes/player_class_constants.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/models/game_edition.dart';
@@ -51,6 +53,7 @@ import 'package:gloomhaven_enhancement_calc/models/perk/character_perk.dart';
 import 'package:gloomhaven_enhancement_calc/models/player_class.dart';
 import 'package:gloomhaven_enhancement_calc/shared_prefs.dart';
 import 'package:gloomhaven_enhancement_calc/theme/theme_provider.dart';
+import 'package:provider/provider.dart';
 import 'package:uuid/uuid.dart';
 
 /// Manages character data, CRUD operations, and list navigation.
@@ -68,9 +71,7 @@ class CharactersModel with ChangeNotifier {
     required this.databaseHelper,
     required this.themeProvider,
     required this.showRetired,
-    bool showAllCharacters = true,
-  }) : _showAllCharacters = showAllCharacters,
-       _personalQuestService = PersonalQuestService(
+  }) : _personalQuestService = PersonalQuestService(
          databaseHelper: databaseHelper,
        );
 
@@ -84,25 +85,34 @@ class CharactersModel with ChangeNotifier {
     initialPage: SharedPrefs().currentCharacterIndex,
   );
   bool isScrolledToTop = true;
-  ScrollController charScreenScrollController = ScrollController();
   ScrollController enhancementCalcScrollController = ScrollController();
 
-  /// Notifier for the character screen's current scroll offset.
-  /// Updated by [CharacterScreen] on both user scrolls and metrics corrections
+  /// Notifier for the current character page's scroll offset.
+  /// Updated by the current [CharacterScreen] on both user scrolls and metrics corrections
   /// (e.g. section collapse). Listened to by [GHCAnimatedAppBar] for tint.
   final ValueNotifier<double> charScrollOffsetNotifier = ValueNotifier<double>(
     0,
   );
 
   bool showRetired;
-  bool _showAllCharacters;
   bool _isEditMode = false;
-  bool _isElementSheetExpanded = false;
-  bool _isElementSheetFullExpanded = false;
 
-  /// Notifier to trigger element sheet collapse from outside the widget.
-  /// Increment the value to signal collapse.
-  final ValueNotifier<int> collapseElementSheetNotifier = ValueNotifier<int>(0);
+  /// Bumped on every notification except a page swipe or an edit-mode
+  /// toggle, i.e. whenever character data changes.
+  ///
+  /// Character pages stay mounted across swipes. A swipe changes nothing they
+  /// draw and only the current page shows edit mode, so page widgets watch
+  /// this plus their own page's edit mode (see
+  /// [CharacterPageWatch.watchCharacterPage]) rather than the whole model,
+  /// which rebuilt every visited page on each swipe.
+  int get revision => _revision;
+  int _revision = 0;
+
+  @override
+  void notifyListeners() {
+    _revision++;
+    super.notifyListeners();
+  }
 
   // ===========================================================================
   // Section expansion state (passthrough to SharedPrefs, no notify needed)
@@ -118,43 +128,17 @@ class CharactersModel with ChangeNotifier {
   set perksAndMasteriesExpanded(bool v) =>
       SharedPrefs().perksAndMasteriesExpanded = v;
 
-  bool get showAllCharacters => _showAllCharacters;
-
-  set showAllCharacters(bool value) {
-    _showAllCharacters = value;
-    SharedPrefs().showAllCharacters = value;
-    notifyListeners();
-  }
-
   bool get isEditMode => _isEditMode;
 
   set isEditMode(bool value) {
     _isEditMode = value;
-    notifyListeners();
-  }
-
-  bool get isElementSheetExpanded => _isElementSheetExpanded;
-
-  set isElementSheetExpanded(bool value) {
-    if (_isElementSheetExpanded != value) {
-      _isElementSheetExpanded = value;
-      notifyListeners();
-    }
-  }
-
-  bool get isElementSheetFullExpanded => _isElementSheetFullExpanded;
-
-  set isElementSheetFullExpanded(bool value) {
-    if (_isElementSheetFullExpanded != value) {
-      _isElementSheetFullExpanded = value;
-      notifyListeners();
-    }
+    // Skips the revision bump: see [revision].
+    super.notifyListeners();
   }
 
   @override
   void dispose() {
     pageController.dispose();
-    charScreenScrollController.dispose();
     enhancementCalcScrollController.dispose();
     charScrollOffsetNotifier.dispose();
     super.dispose();
@@ -245,23 +229,9 @@ class CharactersModel with ChangeNotifier {
     return !showRetired && _characters.isNotEmpty;
   }
 
-  List<Character> get characters {
-    var filtered = showRetired
-        ? _characters
-        : _characters.where((character) => !character.isRetired).toList();
-
-    // Apply party filter
-    if (!_showAllCharacters) {
-      final partyId = SharedPrefs().activePartyId;
-      if (partyId != null) {
-        filtered = filtered
-            .where((c) => c.partyId == partyId || c.partyId == null)
-            .toList();
-      }
-    }
-
-    return filtered;
-  }
+  List<Character> get characters => showRetired
+      ? _characters
+      : _characters.where((character) => !character.isRetired).toList();
 
   set characters(List<Character> characters) {
     _characters = characters;
@@ -274,8 +244,8 @@ class CharactersModel with ChangeNotifier {
     for (Character character in loadedCharacters) {
       character.characterPerks = await _loadPerks(character);
       character.characterMasteries = await _loadMasteries(character);
-      characters = loadedCharacters;
     }
+    _characters = loadedCharacters;
 
     _setCurrentCharacter(index: SharedPrefs().currentCharacterIndex);
     notifyListeners();
@@ -288,7 +258,8 @@ class CharactersModel with ChangeNotifier {
     charScrollOffsetNotifier.value = 0.0;
     _setCurrentCharacter(index: index);
     _isEditMode = false;
-    notifyListeners();
+    // Skips the revision bump: see [revision].
+    super.notifyListeners();
   }
 
   Future<void> createCharacter(
@@ -371,19 +342,13 @@ class CharactersModel with ChangeNotifier {
 
   void updateThemeForCharacter(ThemeProvider themeProvider) {
     if (characters.isEmpty) {
-      themeProvider.updateSeedColor(const Color(0xff4e7ec1));
+      themeProvider.updateSeedColor(const Color(kDefaultSeedColor));
     } else if (currentCharacter != null) {
-      if (currentCharacter!.isRetired) {
-        final retiredColor = SharedPrefs().darkTheme
-            ? Colors.white
-            : Colors.black;
-        themeProvider.updateSeedColor(retiredColor);
-      } else {
-        final characterColor = Color(
-          currentCharacter!.playerClass.primaryColor,
-        );
-        themeProvider.updateSeedColor(characterColor);
-      }
+      themeProvider.updateSeedColor(
+        currentCharacter!.getEffectiveColor(
+          themeProvider.useDarkMode ? Brightness.dark : Brightness.light,
+        ),
+      );
     }
   }
 
@@ -391,7 +356,7 @@ class CharactersModel with ChangeNotifier {
     if (pageController.hasClients) {
       pageController.animateToPage(
         index,
-        duration: const Duration(milliseconds: 300),
+        duration: pageAnimationDuration,
         curve: Curves.easeIn,
       );
     }
@@ -421,7 +386,7 @@ class CharactersModel with ChangeNotifier {
   }
 
   void increaseCheckmark(Character character) {
-    if (character.checkMarks < 18) {
+    if (character.checkMarks < Character.maxCheckMarks) {
       updateCharacter(character..checkMarks += 1);
     }
   }
@@ -528,5 +493,22 @@ class CharactersModel with ChangeNotifier {
     character.partyId = partyId;
     await databaseHelper.assignCharacterToParty(character.uuid, partyId);
     notifyListeners();
+  }
+}
+
+extension CharacterPageWatch on BuildContext {
+  /// Use instead of `watch<CharactersModel>()` inside [character]'s page, and
+  /// `read<CharactersModel>()` for the model itself.
+  ///
+  /// Rebuilds on every change to character data and when this page enters or
+  /// leaves edit mode, but not on a swipe or another page's edit-mode toggle.
+  /// Returns whether this page is in edit mode.
+  bool watchCharacterPage(Character character) {
+    return select<CharactersModel, (bool, int)>(
+      (m) => (
+        m.isEditMode && m.currentCharacter?.uuid == character.uuid,
+        m.revision,
+      ),
+    ).$1;
   }
 }

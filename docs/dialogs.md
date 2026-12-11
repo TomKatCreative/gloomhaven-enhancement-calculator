@@ -43,9 +43,36 @@ if (proceed == true) {
 ```
 
 **Features:**
+- Returns `true` (Continue), `false` (Cancel) or `null` (dismissed)
 - Discord server link for community content
-- "Don't show again" checkbox (persisted to SharedPreferences)
+- "Don't show again" checkbox (persisted to `SharedPrefs().hideCustomClassesWarningMessage`)
 - Custom stateful behavior for checkbox management
+- Fully localized (`customClasses`, `customClassesWarningBody`, `discordServer`, `dontShowAgain`, `cancel`, `continue_`)
+- Shown from `ClassSelectorScreen` when picking a custom class
+
+## AddSubtractDialog
+
+Dialog for adding to or subtracting from a numeric stat. Used by the XP and gold `Icons.exposure` buttons in `StatsSection`.
+
+**Usage:**
+```dart
+final value = await showDialog<int?>(
+  context: context,
+  builder: (_) => AddSubtractDialog(
+    character.xp,                    // current value
+    AppLocalizations.of(context).xp, // label
+  ),
+);
+if (value != null) {
+  // Caller clamps and saves the new value
+}
+```
+
+**Features:**
+- Digits-only, autofocused input; the add/subtract buttons are disabled until something is entered
+- Pops with `currentValue ± input`, floored at 0 (no `show()` helper; returns `null` when dismissed)
+- Shows the current value below the input
+- Fully localized (`adjustValue`, `addSubtractPrompt`, `currentValue`, `add`, `subtract`). The label is lowercased mid-sentence unless it is an acronym such as XP
 
 ## EnvelopePuzzleDialog
 
@@ -104,7 +131,8 @@ await RestoreDialog.show(context: context);
 - Confirmation warning before proceeding
 - Document picker (`file_selector`) for `.json`/`.txt` backup files
 - Progress indicator during restore
-- Error dialog with copy-to-clipboard option
+- Calculator settings reload from the restored prefs as soon as the restore commits, before any later step can fail
+- Error dialog with copy-to-clipboard option. A rejected or rolled-back restore changes nothing (`restoreErrorMessage`). If the restore committed but reloading the app failed, the dialog says the backup was restored (`restoreAppliedErrorMessage`). Either way, characters are reloaded so the UI matches the database
 - Automatic navigation after success
 
 ## EnhancerDialog
@@ -129,7 +157,7 @@ EnhancerDialog.show(
   - **Level 3**: Reduces card level penalties
   - **Level 4**: Reduces previous enhancement penalties
 - State persisted via SharedPrefs (enhancerLvl2/3/4 keys)
-- Triggers `model.calculateCost()` on checkbox changes
+- Writes through the model's `enhancerLvl2/3/4` setters, which recalculate and notify; the calculator screen underneath rebuilds from that
 - Cascading level logic enforced in SharedPrefs setters (see `docs/shared_prefs_keys.md`)
 
 **Internal Widgets:**
@@ -139,6 +167,16 @@ EnhancerDialog.show(
 - Frosthaven-specific feature (only shown when edition = Frosthaven)
 - Uses `ImageFiltered` with blur for spoiler prevention on locked levels
 - AlertDialog with centered title, scrollable content, and close button
+
+## Update450Dialog
+
+One-time "What's new in 4.5.0" announcement, shown by `Home` after the first frame while `SharedPrefs().showUpdate450Dialog` is true (default `true`).
+
+**Features:**
+- Sets `showUpdate450Dialog = false` in `initState`, so it appears only once
+- Scrollable bullet list of release notes, with a "Buy Me a Coffee" mention in debug builds or on Android in the US region
+- Single "Got it!" button
+- Text is hardcoded English (not localized)
 
 ## Best Practices
 

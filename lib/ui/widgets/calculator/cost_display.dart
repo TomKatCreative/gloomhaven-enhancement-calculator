@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/strikethrough_text.dart';
 
@@ -72,7 +72,7 @@ class CostDisplay extends StatelessWidget {
               color: colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
             ),
           ),
-          const SizedBox(width: 6),
+          const SizedBox(width: compactPadding),
           Text(
             '${config.displayCost}g',
             style: theme.textTheme.bodyLarge?.copyWith(

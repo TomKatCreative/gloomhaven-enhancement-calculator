@@ -25,16 +25,17 @@
 /// - `docs/models_reference.md` for full documentation
 library;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
+import 'package:gloomhaven_enhancement_calc/data/masteries/masteries_repository.dart';
 import 'package:gloomhaven_enhancement_calc/data/personal_quests/personal_quests_repository.dart';
-import 'package:gloomhaven_enhancement_calc/data/player_classes/character_constants.dart';
 import 'package:gloomhaven_enhancement_calc/data/player_classes/player_class_constants.dart';
 import 'package:gloomhaven_enhancement_calc/models/mastery/character_mastery.dart';
 import 'package:gloomhaven_enhancement_calc/models/mastery/mastery.dart';
 import 'package:gloomhaven_enhancement_calc/models/perk/character_perk.dart';
 import 'package:gloomhaven_enhancement_calc/models/perk/perk.dart';
 import 'package:gloomhaven_enhancement_calc/models/personal_quest/personal_quest.dart';
+import 'package:gloomhaven_enhancement_calc/models/resource.dart';
 
 import 'player_class.dart';
 
@@ -89,6 +90,9 @@ const String columnCharacterPartyId = 'PartyId';
 /// maxPerks = (level - 1) + (checkMarks / 3) + retirements + masteryCount
 /// ```
 class Character {
+  /// Battle-goal checkmarks a character can hold (6 perks' worth).
+  static const int maxCheckMarks = 18;
+
   int? id;
   late String uuid;
   late String name;
@@ -98,15 +102,11 @@ class Character {
   late int gold;
   late String notes;
   late int checkMarks;
-  late int resourceHide;
-  late int resourceMetal;
-  late int resourceLumber;
-  late int resourceArrowvine;
-  late int resourceAxenut;
-  late int resourceRockroot;
-  late int resourceFlamefruit;
-  late int resourceCorpsecap;
-  late int resourceSnowthistle;
+
+  /// Count of each Frosthaven resource. Every [Resource] has an entry.
+  final Map<Resource, int> resources = {
+    for (final resource in Resource.values) resource: 0,
+  };
   bool isRetired = false;
 
   /// Whether the Resources section is shown on this character's sheet.
@@ -119,9 +119,9 @@ class Character {
 
   /// Whether this character was created under the Jaws of the Lion edition.
   ///
-  /// JotL has no personal quests, prosperity, or resources. This persists the
-  /// edition choice so those sections stay hidden even when the chosen class
-  /// isn't a [ClassCategory.jawsOfTheLion] class (see [isJawsOfTheLion]).
+  /// JotL has no personal quests, prosperity, or resources. This persisted
+  /// game-mode flag is the only thing that makes a character JotL; the class
+  /// plays no part (see [isJawsOfTheLion]).
   bool jawsOfTheLionEdition = false;
   Variant variant = Variant.base;
   String personalQuestId = '';
@@ -141,15 +141,6 @@ class Character {
     this.gold = 0,
     this.notes = 'Items, reminders, wishlist...',
     this.checkMarks = 0,
-    this.resourceHide = 0,
-    this.resourceMetal = 0,
-    this.resourceLumber = 0,
-    this.resourceArrowvine = 0,
-    this.resourceAxenut = 0,
-    this.resourceRockroot = 0,
-    this.resourceFlamefruit = 0,
-    this.resourceCorpsecap = 0,
-    this.resourceSnowthistle = 0,
     this.isRetired = false,
     this.showResources = true,
     this.jawsOfTheLionEdition = false,
@@ -157,10 +148,13 @@ class Character {
     this.personalQuestId = '',
     this.personalQuestProgress = const [],
     this.partyId,
-  });
+    Map<Resource, int> resources = const {},
+  }) {
+    this.resources.addAll(resources);
+  }
 
   Character.fromMap(Map<String, dynamic> map) {
-    id = map[columnCharacterId] ?? '';
+    id = map[columnCharacterId] as int?;
     // This handles for legacy characters that don't have a uuid
     uuid = map[columnCharacterUuid] ?? map[columnCharacterId].toString();
     name = map[columnCharacterName];
@@ -172,15 +166,9 @@ class Character {
     gold = map[columnCharacterGold] ?? 0;
     notes = map[columnCharacterNotes] ?? '';
     checkMarks = map[columnCharacterCheckMarks] ?? 0;
-    resourceHide = map[columnResourceHide] ?? 0;
-    resourceMetal = map[columnResourceMetal] ?? 0;
-    resourceLumber = map[columnResourceLumber] ?? 0;
-    resourceArrowvine = map[columnResourceArrowvine] ?? 0;
-    resourceAxenut = map[columnResourceAxenut] ?? 0;
-    resourceRockroot = map[columnResourceRockroot] ?? 0;
-    resourceFlamefruit = map[columnResourceFlamefruit] ?? 0;
-    resourceCorpsecap = map[columnResourceCorpsecap] ?? 0;
-    resourceSnowthistle = map[columnResourceSnowthistle] ?? 0;
+    for (final resource in Resource.values) {
+      resources[resource] = map[resource.column] ?? 0;
+    }
     isRetired = map[columnIsRetired] == 1;
     // Defaults to shown when the column is absent (pre-v20 reads).
     showResources = (map[columnShowResources] ?? 1) == 1;
@@ -206,15 +194,8 @@ class Character {
     columnCharacterGold: gold,
     columnCharacterNotes: notes,
     columnCharacterCheckMarks: checkMarks,
-    columnResourceHide: resourceHide,
-    columnResourceMetal: resourceMetal,
-    columnResourceLumber: resourceLumber,
-    columnResourceArrowvine: resourceArrowvine,
-    columnResourceAxenut: resourceAxenut,
-    columnResourceRockroot: resourceRockroot,
-    columnResourceFlamefruit: resourceFlamefruit,
-    columnResourceCorpsecap: resourceCorpsecap,
-    columnResourceSnowthistle: resourceSnowthistle,
+    for (final resource in Resource.values)
+      resource.column: resources[resource],
     columnIsRetired: isRetired ? 1 : 0,
     columnShowResources: showResources ? 1 : 0,
     columnIsJawsOfTheLion: jawsOfTheLionEdition ? 1 : 0,
@@ -256,7 +237,7 @@ class Character {
   static int maximumPerks(Character character) {
     int sum = 0;
     sum += level(character.xp) - 1;
-    sum += ((character.checkMarks - 1) / 3).round();
+    sum += character.checkMarks ~/ 3;
     if (!character.isJawsOfTheLion) {
       sum += character.previousRetirements;
     }
@@ -275,11 +256,7 @@ class Character {
   ///
   /// Every 3 check marks grants 1 additional perk. This getter returns
   /// the current progress within the current cycle.
-  int get checkMarkProgress => checkMarks != 0
-      ? checkMarks % 3 == 0
-            ? 3
-            : checkMarks % 3
-      : 0;
+  int get checkMarkProgress => checkMarks == 0 ? 0 : (checkMarks - 1) % 3 + 1;
 
   /// Count of perks currently selected for this character.
   int get numOfSelectedPerks => characterPerks.fold(
@@ -303,9 +280,6 @@ class Character {
   /// Full display name including race and variant name (e.g., "Inox Brute").
   String get classSubtitle => playerClass.getFullDisplayName(variant);
 
-  // TODO: modify this to include Custom and Crimson Scales once they have masteries
-  // for now, have to manually add the Custom Classes that have masteries but aren't
-  // yet Frosthaven Crossover versions
   /// Whether this character should be treated as a Jaws of the Lion character.
   ///
   /// Determined solely by the game mode chosen at creation
@@ -317,14 +291,12 @@ class Character {
   /// are hidden on the sheet.
   bool get isJawsOfTheLion => jawsOfTheLionEdition;
 
-  bool get shouldShowMasteries =>
-      playerClass.classCode == ClassCodes.vimthreader ||
-      playerClass.classCode == ClassCodes.core ||
-      playerClass.classCode == ClassCodes.dome ||
-      playerClass.classCode == ClassCodes.skitterclaw ||
-      playerClass.classCode == ClassCodes.alchemancer ||
-      playerClass.category == ClassCategory.frosthaven ||
-      variant == Variant.frosthavenCrossover ||
-      variant == Variant.gloomhaven2E ||
-      playerClass.category == ClassCategory.mercenaryPacks;
+  /// Whether this character's class and variant have masteries.
+  ///
+  /// Derived from [MasteriesRepository], so a class or variant that gains
+  /// masteries there shows them without a second list to update.
+  bool get shouldShowMasteries => MasteriesRepository.getMasteryIds(
+    playerClass.classCode,
+    variant,
+  ).isNotEmpty;
 }

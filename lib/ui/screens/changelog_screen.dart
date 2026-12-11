@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/ghc_app_bar.dart';
@@ -33,8 +33,20 @@ class _ChangelogScreenState extends State<ChangelogScreen> {
         ),
         body: ListView(
           controller: _scrollController,
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(largePadding),
           children: [
+            const _VersionSection(
+              version: '4.7.0',
+              date: '2026-12-11',
+              changes: [
+                'Restoring a backup is now safer: the file is fully checked first, and if anything goes wrong your existing data is left unchanged.',
+                'If the app can\'t open its database, it now shows a recovery screen with options to export your data and contact the developer.',
+                'Swiping between characters is smoother.',
+                'Fixed perk and mastery issues for characters created in older versions.',
+                'Various behind-the-scenes fixes and improvements.',
+              ],
+            ),
+            SizedBox(height: extraLargePadding),
             const _VersionSection(
               version: '4.6.1',
               date: '2026-07-12',
@@ -188,7 +200,7 @@ class _VersionSection extends StatelessWidget {
                 context,
               ).textTheme.titleLarge?.copyWith(fontWeight: FontWeight.bold),
             ),
-            const SizedBox(width: 8),
+            const SizedBox(width: smallPadding),
             Text(
               date,
               style: Theme.of(context).textTheme.bodyMedium?.copyWith(
@@ -197,10 +209,13 @@ class _VersionSection extends StatelessWidget {
             ),
           ],
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: smallPadding),
         ...changes.map(
           (change) => Padding(
-            padding: const EdgeInsets.only(left: 8, bottom: 4),
+            padding: const EdgeInsets.only(
+              left: smallPadding,
+              bottom: tinyPadding,
+            ),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [

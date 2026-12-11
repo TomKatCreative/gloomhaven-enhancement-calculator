@@ -1,6 +1,6 @@
 import 'dart:math' show pi;
 
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/utils/color_utils.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
@@ -112,14 +112,14 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
   Future<void> _handleRetire(
     BuildContext context,
     CharactersModel charactersModel,
-    AppModel appModel,
   ) async {
     final l10n = AppLocalizations.of(context);
-    final String message =
-        '${charactersModel.currentCharacter!.name} ${charactersModel.currentCharacter!.isRetired ? l10n.unretire.toLowerCase() : l10n.retire.toLowerCase()}d';
+    final name = charactersModel.currentCharacter!.name;
+    final String message = charactersModel.currentCharacter!.isRetired
+        ? l10n.characterUnretired(name)
+        : l10n.characterRetired(name);
     Character? character = charactersModel.currentCharacter;
     await charactersModel.retireCurrentCharacter();
-    appModel.updateTheme();
     if (!context.mounted) return;
     final theme = Theme.of(context);
     ScaffoldMessenger.of(context)
@@ -131,7 +131,7 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
           action: charactersModel.showRetired
               ? null
               : SnackBarAction(
-                  label: 'Show',
+                  label: l10n.show,
                   textColor: ColorUtils.ensureContrast(
                     theme.colorScheme.primary,
                     theme.colorScheme.inverseSurface,
@@ -148,11 +148,12 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
     BuildContext context,
     CharactersModel charactersModel,
   ) async {
+    final l10n = AppLocalizations.of(context);
     final bool? result = await ConfirmationDialog.show(
       context: context,
-      content: const Text('Are you sure? This cannot be undone'),
-      confirmLabel: 'Delete',
-      cancelLabel: 'Cancel',
+      content: Text(l10n.deleteCharacterBody),
+      confirmLabel: l10n.delete,
+      cancelLabel: l10n.cancel,
     );
 
     if (result == true && context.mounted) {
@@ -161,7 +162,9 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text('$characterName deleted')));
+        ..showSnackBar(
+          SnackBar(content: Text(l10n.itemDeleted(characterName))),
+        );
     }
   }
 
@@ -183,24 +186,22 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
       if (!context.mounted) return;
       ScaffoldMessenger.of(context)
         ..clearSnackBars()
-        ..showSnackBar(SnackBar(content: Text('$campaignName deleted')));
+        ..showSnackBar(SnackBar(content: Text(l10n.itemDeleted(campaignName))));
     }
   }
 
   Widget _buildTitleContent({
     required int displayPage,
-    required int charactersPage,
-    required int calculatorPage,
     required ThemeData theme,
     required ColorScheme colorScheme,
     required CharactersModel charactersModel,
-    required TownModel townModel,
+    required TownModel? townModel,
     required EnhancementCalculatorModel enhancementCalculatorModel,
   }) {
     Widget content;
     if (kTownSheetEnabled &&
-        displayPage == 0 &&
-        townModel.activeCampaign != null) {
+        displayPage == kTownPageIndex &&
+        townModel!.activeCampaign != null) {
       content = GestureDetector(
         onTap: () => CampaignSelector.show(
           context: context,
@@ -223,7 +224,7 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
           ],
         ),
       );
-    } else if (displayPage == charactersPage &&
+    } else if (displayPage == kCharactersPageIndex &&
         charactersModel.characters.length > 1) {
       content = SmoothPageIndicator(
         controller: charactersModel.pageController,
@@ -233,27 +234,32 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
           dotHeight: 10,
           dotWidth: 10,
           activeDotColor: colorScheme.primary,
+          // smooth_page_indicator 3 no longer derives this from the theme;
+          // keep the 2.x default.
+          dotColor: theme.unselectedWidgetColor.withValues(alpha: 0.1),
         ),
       );
-    } else if (displayPage == calculatorPage) {
+    } else if (displayPage == kCalculatorPageIndex) {
       content = SegmentedButton<GameEdition>(
         style: const ButtonStyle(
           tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          padding: WidgetStatePropertyAll(EdgeInsets.symmetric(horizontal: 8)),
+          padding: WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: smallPadding),
+          ),
         ),
         showSelectedIcon: false,
-        segments: const [
+        segments: [
           ButtonSegment<GameEdition>(
             value: GameEdition.gloomhaven,
-            label: Text('GH'),
+            label: Text(GameEdition.gloomhaven.shortLabel),
           ),
           ButtonSegment<GameEdition>(
             value: GameEdition.gloomhaven2e,
-            label: Text('GH2e'),
+            label: Text(GameEdition.gloomhaven2e.shortLabel),
           ),
           ButtonSegment<GameEdition>(
             value: GameEdition.frosthaven,
-            label: Text('FH'),
+            label: Text(GameEdition.frosthaven.shortLabel),
           ),
         ],
         selected: {enhancementCalculatorModel.edition},
@@ -276,13 +282,11 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
     final theme = Theme.of(context);
     final appModel = context.watch<AppModel>();
     final charactersModel = context.watch<CharactersModel>();
-    final townModel = context.watch<TownModel>();
+    // TownModel is lazy; only subscribe to it when the Town tab exists.
+    final townModel = kTownSheetEnabled ? context.watch<TownModel>() : null;
     final colorScheme = Theme.of(context).colorScheme;
     final l10n = AppLocalizations.of(context);
     final isRetired = charactersModel.currentCharacter?.isRetired ?? false;
-
-    const charactersPage = kTownSheetEnabled ? 1 : 0;
-    const calculatorPage = kTownSheetEnabled ? 2 : 1;
 
     // Reset tint state when switching characters so the new screen starts clean.
     final uuid = charactersModel.currentCharacter?.uuid;
@@ -299,40 +303,34 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
         _flipController.forward(from: 0.0);
       }
       _currentPage = appModel.page;
-      if (appModel.page == charactersPage) {
+      if (appModel.page == kCharactersPageIndex) {
         final isFixedHeader =
             charactersModel.isEditMode &&
             !(charactersModel.currentCharacter?.isRetired ?? true);
         final collapseRange = isFixedHeader ? 0.0 : 124.0;
         _isScrolledToTop = _charScrollOffsetNotifier.value <= collapseRange;
-      } else if (appModel.page == calculatorPage) {
+      } else if (appModel.page == kCalculatorPageIndex) {
         _isCalcScrolledToTop =
             !_calcScrollController.hasClients ||
             _calcScrollController.offset <= 0;
       }
     }
 
-    final isOnCharactersPage = appModel.page == charactersPage;
-    final isOnCalcPage = appModel.page == calculatorPage;
+    final isOnCharactersPage = appModel.page == kCharactersPageIndex;
+    final isOnCalcPage = appModel.page == kCalculatorPageIndex;
     final showTint =
         (isOnCharactersPage && !_isScrolledToTop) ||
         (isOnCalcPage && !_isCalcScrolledToTop);
 
-    return TweenAnimationBuilder<double>(
+    return ScrollTintBuilder(
       key: ValueKey(uuid),
-      tween: Tween<double>(end: showTint ? 1.0 : 0.0),
-      duration: const Duration(milliseconds: 300),
-      curve: Curves.easeInOut,
-      builder: (context, tintProgress, _) {
+      tinted: showTint,
+      builder: (context, background, _, _) {
         return AppBar(
           automaticallyImplyLeading: false,
           elevation: 0,
           scrolledUnderElevation: 0,
-          backgroundColor: Color.lerp(
-            colorScheme.surface,
-            AppBarUtils.getTintedBackground(colorScheme),
-            tintProgress,
-          ),
+          backgroundColor: background,
           centerTitle: true,
           title: AnimatedBuilder(
             animation: _flipAnimation,
@@ -351,8 +349,6 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
             },
             child: _buildTitleContent(
               displayPage: _previousPage ?? appModel.page,
-              charactersPage: charactersPage,
-              calculatorPage: calculatorPage,
               theme: theme,
               colorScheme: colorScheme,
               charactersModel: charactersModel,
@@ -362,7 +358,9 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
           ),
           actions: <Widget>[
             // Town page edit mode: delete campaign
-            if (kTownSheetEnabled && townModel.isEditMode && appModel.page == 0)
+            if (kTownSheetEnabled &&
+                townModel!.isEditMode &&
+                appModel.page == kTownPageIndex)
               Tooltip(
                 message: l10n.deleteCampaign,
                 child: IconButton(
@@ -371,10 +369,10 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
                 ),
               ),
             if (!charactersModel.isEditMode &&
-                appModel.page == charactersPage &&
+                appModel.page == kCharactersPageIndex &&
                 charactersModel.characters.isNotEmpty)
               Tooltip(
-                message: 'New Character',
+                message: l10n.newCharacter,
                 child: IconButton(
                   icon: const Icon(Icons.person_add_rounded),
                   onPressed: () async {
@@ -383,15 +381,14 @@ class _GHCAnimatedAppBarState extends State<GHCAnimatedAppBar>
                 ),
               ),
             if (charactersModel.isEditMode &&
-                appModel.page == charactersPage) ...[
+                appModel.page == kCharactersPageIndex) ...[
               Tooltip(
                 message: isRetired ? l10n.unretire : l10n.retire,
                 child: IconButton(
                   icon: Icon(
                     isRetired ? Icons.work_rounded : Icons.work_off_rounded,
                   ),
-                  onPressed: () =>
-                      _handleRetire(context, charactersModel, appModel),
+                  onPressed: () => _handleRetire(context, charactersModel),
                 ),
               ),
               Tooltip(

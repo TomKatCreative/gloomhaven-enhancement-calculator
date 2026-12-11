@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -45,6 +45,39 @@ void main() {
       showRetired: showRetired,
     );
   }
+
+  group('loadCharacters', () {
+    // Regression: the list was assigned inside the per-character loop, so an
+    // empty database (e.g. restoring a backup with no characters) never
+    // replaced the previously loaded characters.
+    test('clears characters when the database is empty', () async {
+      fakeDb.characters = [TestData.createCharacter()];
+      final model = createModel();
+      await model.loadCharacters();
+      expect(model.characters, hasLength(1));
+
+      fakeDb.characters = [];
+      await model.loadCharacters();
+
+      expect(model.characters, isEmpty);
+      expect(model.currentCharacter, isNull);
+    });
+
+    test('notifies listeners once regardless of character count', () async {
+      fakeDb.characters = [
+        TestData.createCharacter(uuid: 'a'),
+        TestData.createCharacter(uuid: 'b'),
+        TestData.createCharacter(uuid: 'c'),
+      ];
+      final model = createModel();
+      int notifyCount = 0;
+      model.addListener(() => notifyCount++);
+
+      await model.loadCharacters();
+
+      expect(notifyCount, 1);
+    });
+  });
 
   group('retireCurrentCharacter', () {
     test('toggles isRetired from false to true', () async {
@@ -281,6 +314,21 @@ void main() {
       // Retired characters should use white (dark mode) or black (light mode)
       // Since our mock defaults to light mode, expect black
       expect(mockTheme.lastSeedColor, equals(Colors.black));
+    });
+
+    test('uses white for a retired character in dark mode', () async {
+      final character = TestData.createCharacter(isRetired: false);
+      fakeDb.characters = [character];
+      final model = createModel();
+      await model.loadCharacters();
+      mockTheme.updateDarkMode(true);
+      // The theme provider, not the saved pref, decides the colour.
+      SharedPrefs().darkTheme = false;
+      mockTheme.reset();
+
+      await model.retireCurrentCharacter();
+
+      expect(mockTheme.lastSeedColor, equals(Colors.white));
     });
 
     test('updates theme to class color when unretiring', () async {
@@ -966,6 +1014,7 @@ void main() {
 
       model.onPageChanged(1);
 
+      expect(model.currentCharacter?.uuid, equals('test-2'));
       expect(mockTheme.lastSeedColor, isNotNull);
       expect(
         mockTheme.lastSeedColor,
@@ -1291,6 +1340,53 @@ void main() {
           expect(model.isPersonalQuestComplete(character), isFalse);
         },
       );
+    });
+  });
+
+  group('revision', () {
+    Future<CharactersModel> loadedModel() async {
+      fakeDb.characters = [
+        TestData.createCharacter(uuid: 'a'),
+        TestData.createCharacter(uuid: 'b'),
+      ];
+      final model = createModel();
+      await model.loadCharacters();
+      return model;
+    }
+
+    test('a page swipe notifies without bumping it', () async {
+      final model = await loadedModel();
+      final before = model.revision;
+      var notified = 0;
+      model.addListener(() => notified++);
+
+      model.onPageChanged(1);
+
+      expect(notified, 1);
+      expect(model.revision, before);
+    });
+
+    test('an edit-mode toggle notifies without bumping it', () async {
+      final model = await loadedModel();
+      final before = model.revision;
+      var notified = 0;
+      model.addListener(() => notified++);
+
+      model.isEditMode = true;
+      model.isEditMode = false;
+
+      expect(notified, 2);
+      expect(model.revision, before);
+    });
+
+    test('a character data change bumps it', () async {
+      final model = await loadedModel();
+      final before = model.revision;
+
+      await model.updateCharacter(model.currentCharacter!..gold = 10);
+      await model.retireCurrentCharacter();
+
+      expect(model.revision, before + 2);
     });
   });
 }

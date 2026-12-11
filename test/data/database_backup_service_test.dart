@@ -1,11 +1,15 @@
 import 'dart:convert' as convert;
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gloomhaven_enhancement_calc/data/backup_exception.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_backup_service.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_helper.dart';
+import 'package:gloomhaven_enhancement_calc/data/masteries/masteries_repository.dart';
+import 'package:gloomhaven_enhancement_calc/data/perks/perks_repository.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/models/mastery/character_mastery.dart';
 import 'package:gloomhaven_enhancement_calc/models/perk/character_perk.dart';
+import 'package:gloomhaven_enhancement_calc/models/player_class.dart';
 import 'package:gloomhaven_enhancement_calc/shared_prefs.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -226,29 +230,48 @@ void main() {
       expect(rows.first[columnCharacterGold], 50);
     });
 
-    test('perks and masteries survive round-trip', () async {
+    test('perk and mastery selections survive round-trip', () async {
       await seedMetaData(19, '4.5.3');
-      await seedCharacterRow(uuid: 'uuid-pm');
-      await db.insert(tableCharacterPerks, {
-        columnAssociatedCharacterUuid: 'uuid-pm',
-        columnAssociatedPerkId: 'br_base_01a',
-        columnCharacterPerkIsSelected: 1,
-      });
-      await db.insert(tableCharacterMasteries, {
-        columnAssociatedCharacterUuid: 'uuid-pm',
-        columnAssociatedMasteryId: 'br_base_1',
-        columnCharacterMasteryAchieved: 1,
-      });
+      await seedCharacterRow(uuid: 'uuid-pm', classCode: 'drifter');
+      final perkIds = PerksRepository.getPerkIds('drifter', Variant.base);
+      final masteryIds = MasteriesRepository.getMasteryIds(
+        'drifter',
+        Variant.base,
+      );
+      for (final id in perkIds) {
+        await db.insert(tableCharacterPerks, {
+          columnAssociatedCharacterUuid: 'uuid-pm',
+          columnAssociatedPerkId: id,
+          columnCharacterPerkIsSelected: id == perkIds.first ? 1 : 0,
+        });
+      }
+      for (final id in masteryIds) {
+        await db.insert(tableCharacterMasteries, {
+          columnAssociatedCharacterUuid: 'uuid-pm',
+          columnAssociatedMasteryId: id,
+          columnCharacterMasteryAchieved: id == masteryIds.last ? 1 : 0,
+        });
+      }
 
       final backup = await service.generateBackup();
       await service.restoreBackup(backup);
 
       final perks = await db.query(tableCharacterPerks);
       final masteries = await db.query(tableCharacterMasteries);
-      expect(perks, hasLength(1));
-      expect(perks.first[columnAssociatedPerkId], 'br_base_01a');
-      expect(masteries, hasLength(1));
-      expect(masteries.first[columnAssociatedMasteryId], 'br_base_1');
+      expect(
+        {
+          for (final r in perks)
+            r[columnAssociatedPerkId]: r[columnCharacterPerkIsSelected],
+        },
+        {for (final id in perkIds) id: id == perkIds.first ? 1 : 0},
+      );
+      expect(
+        {
+          for (final r in masteries)
+            r[columnAssociatedMasteryId]: r[columnCharacterMasteryAchieved],
+        },
+        {for (final id in masteryIds) id: id == masteryIds.last ? 1 : 0},
+      );
     });
 
     test(
@@ -285,7 +308,7 @@ void main() {
   });
 
   group('restoreBackup — version validation', () {
-    test('throws when backup omits the MetaData table', () async {
+    test('rejects a backup without MetaData as older than 4.2.0', () async {
       final invalid = convert.jsonEncode([
         ['Characters'],
         [[]],
@@ -294,7 +317,14 @@ void main() {
 
       expect(
         () => service.restoreBackup(invalid),
-        throwsA(contains('No Meta Data Table')),
+        throwsA(
+          _backupException(
+            allOf(
+              contains('older than 4.2.0'),
+              contains('no longer supported'),
+            ),
+          ),
+        ),
       );
     });
 
@@ -307,7 +337,7 @@ void main() {
 
       expect(
         () => service.restoreBackup(invalid),
-        throwsA(contains('no longer supported')),
+        throwsA(_backupException(contains('no longer supported'))),
       );
     });
 
@@ -327,14 +357,17 @@ void main() {
 
       expect(
         () => service.restoreBackup(invalid),
-        throwsA(allOf(contains('3.0.0'), contains('no longer supported'))),
+        throwsA(
+          _backupException(
+            allOf(contains('3.0.0'), contains('no longer supported')),
+          ),
+        ),
       );
     });
 
     test('accepts DB version 8 (the minimum)', () async {
       // Seed a v8-shaped backup with no rows other than MetaData.
-      // The restoreBackup path skips tables not in the current schema,
-      // and MetaData is always preserved.
+      await seedMetaData(20, '4.6.0');
       final v8Backup = convert.jsonEncode([
         [DatabaseHelper.tableMetaData],
         [
@@ -352,8 +385,61 @@ void main() {
       // Should not throw.
       await service.restoreBackup(v8Backup);
 
+      // MetaData describes the running schema, so the backup's is not
+      // restored over it.
       final meta = await db.query(DatabaseHelper.tableMetaData);
-      expect(meta.first[DatabaseHelper.columnAppVersion], '4.2.0');
+      expect(meta.single[DatabaseHelper.columnAppVersion], '4.6.0');
+    });
+
+    test('throws when the DB version is not a number', () async {
+      final invalid = convert.jsonEncode([
+        [DatabaseHelper.tableMetaData],
+        [
+          [
+            {
+              DatabaseHelper.columnDatabaseVersion: '20',
+              DatabaseHelper.columnAppVersion: '4.6.0',
+            },
+          ],
+        ],
+      ]);
+
+      expect(
+        () => service.restoreBackup(invalid),
+        throwsA(_backupException(contains('no longer supported'))),
+      );
+    });
+
+    test('throws when the settings element is not a map', () async {
+      await seedMetaData(20, '4.6.0');
+      await seedCharacterRow(uuid: 'uuid-keep');
+      final backup = convert.jsonDecode(await service.generateBackup()) as List;
+      backup[2] = 'not a map';
+      // The database now differs from the backup, so a write would show.
+      await seedCharacterRow(uuid: 'uuid-new');
+
+      await expectLater(
+        service.restoreBackup(convert.jsonEncode(backup)),
+        throwsA(isA<BackupException>()),
+      );
+      final rows = await db.query(tableCharacters);
+      expect(
+        rows.map((r) => r[columnCharacterUuid]),
+        unorderedEquals(['uuid-keep', 'uuid-new']),
+      );
+    });
+
+    test('accepts a backup without a settings element (pre-4.5.0)', () async {
+      await seedMetaData(20, '4.6.0');
+      await seedCharacterRow(uuid: 'uuid-keep');
+      SharedPrefs().darkTheme = true;
+      final backup = convert.jsonDecode(await service.generateBackup()) as List;
+
+      SharedPrefs().darkTheme = false;
+      await service.restoreBackup(convert.jsonEncode(backup.sublist(0, 2)));
+
+      expect(await db.query(tableCharacters), hasLength(1));
+      expect(SharedPrefs().darkTheme, isFalse);
     });
   });
 
@@ -526,3 +612,6 @@ void main() {
     });
   });
 }
+
+Matcher _backupException(Matcher message) =>
+    isA<BackupException>().having((e) => e.message, 'message', message);

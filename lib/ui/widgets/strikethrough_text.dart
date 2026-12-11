@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// A text widget with a custom strikethrough line that sits at the true
 /// vertical center of the text, unlike the built-in [TextDecoration.lineThrough]

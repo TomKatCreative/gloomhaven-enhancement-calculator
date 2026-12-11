@@ -8,14 +8,12 @@ library;
 import 'dart:math';
 
 import 'package:confetti/confetti.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/ui/dialogs/confirmation_dialog.dart';
 import 'package:gloomhaven_enhancement_calc/utils/color_utils.dart';
-import 'package:gloomhaven_enhancement_calc/viewmodels/app_model.dart';
 import 'package:gloomhaven_enhancement_calc/viewmodels/characters_model.dart';
-import 'package:provider/provider.dart';
 
 /// Guards against showing duplicate retirement snackbars.
 @visibleForTesting
@@ -50,9 +48,15 @@ void showRetirementSnackBar(
       .then((_) => isRetirementSnackBarVisible = false);
 }
 
+/// How long the confetti cannon fires.
+const _confettiBurst = Duration(seconds: 1);
+
+/// How long the overlay stays up, so the last particles can fall.
+const _confettiLifetime = Duration(seconds: 6);
+
 void _showConfetti(BuildContext context) {
   final overlay = Overlay.of(context);
-  final controller = ConfettiController(duration: const Duration(seconds: 1));
+  final controller = ConfettiController(duration: _confettiBurst);
   late OverlayEntry entry;
   entry = OverlayEntry(
     builder: (_) => Align(
@@ -70,7 +74,7 @@ void _showConfetti(BuildContext context) {
   overlay.insert(entry);
   controller.play();
   // Remove overlay after particles settle
-  Future.delayed(const Duration(seconds: 6), () {
+  Future.delayed(_confettiLifetime, () {
     entry.remove();
     controller.dispose();
   });
@@ -91,8 +95,5 @@ Future<void> _showRetirementDialog(
   );
   if (confirmed == true && context.mounted) {
     await model.retireCurrentCharacter();
-    if (context.mounted) {
-      context.read<AppModel>().updateTheme();
-    }
   }
 }

@@ -229,8 +229,16 @@ SettingsSectionHeader(title: AppLocalizations.of(context).gameplay)
 The settings screen includes a persistent bottom sheet with:
 - Support links (Discord, Instagram, Email)
 - Buy Me a Coffee button (Android US region only)
-- Version number and changelog link
+- Version number and changelog link (pushes `ChangelogScreen`)
 - License link
+
+---
+
+## Changelog Screen
+
+> **File**: `lib/ui/screens/changelog_screen.dart`
+
+Pushed from the Settings bottom sheet's changelog link. A `GHCAppBar` (localized `changelog` title, tinted by its own `ScrollController`) over a `ListView` of private `_VersionSection` widgets, newest first, each showing `v<version>`, the release date and a bulleted list of changes. Entries are hand-written, hardcoded English strings.
 
 ---
 
@@ -265,8 +273,9 @@ The main container/shell for the app, managing navigation between Town, Characte
 
 - Loads characters on init via `CharactersModel.loadCharacters()`
 - Loads campaigns on init via `TownModel.loadCampaigns()` (only when `kTownSheetEnabled`)
-- Shows update dialogs (v4.4.0) if flag set in SharedPrefs
+- Shows `Update450Dialog` after the first frame while `SharedPrefs().showUpdate450Dialog` is true
 - Uses `FutureBuilder` with loading spinner while characters load
+- If the database can't be opened, shows `DatabaseOpenErrorView` (`lib/ui/widgets/database_open_error_view.dart`) instead: export the raw DB file, email the developer, and see error details. A database from a newer app version (`DatabaseTooNewException`) gets an "update the app" message.
 
 ### FAB Logic
 
@@ -276,8 +285,7 @@ The FAB visibility and action changes based on context:
 |------|-----------|----------|--------|
 | Town (0) | No campaigns exist | Hidden | - |
 | Town (0) | Campaigns exist | Visible | Toggle edit mode |
-| Characters (1) | Element sheet fully expanded | Hidden | - |
-| Characters (1) | No characters exist | Visible | Create character |
+| Characters (1) | No characters exist | Hidden | - (empty state has an inline create button) |
 | Characters (1) | Characters exist | Visible | Toggle edit mode |
 | Calculator (2) | Cost sheet expanded OR no cost | Hidden | - |
 | Calculator (2) | Has cost to clear | Visible | Reset cost |
@@ -286,14 +294,14 @@ The FAB visibility and action changes based on context:
 
 When switching pages:
 - Edit mode is disabled (both Characters and Town)
-- Element sheet expansion states are reset
+- The calculator cost chip's expansion state is reset
 - Prevents stale UI state between pages
 
 ### Key Features
 
 - `NeverScrollableScrollPhysics` on PageView (nav bar triggers `animateToPage` for smooth slide transitions)
 - `ScaffoldMessengerKey` for snackbars
-- Watches all four main models: `AppModel`, `CharactersModel`, `EnhancementCalculatorModel`, `TownModel`
+- Uses `context.select` for only the values the FAB needs (page, has characters/campaigns, edit modes, calculator `isSheetExpanded || !showCost`), so unrelated model changes (e.g. every calculator tap) don't rebuild the Scaffold. `TownModel` is only selected when `kTownSheetEnabled`
 - `AnimatedSwitcher` for smooth FAB icon transitions
 - App bar title uses a card-flip animation (vertical `rotateX`) synced with page slide transitions
 
@@ -360,7 +368,7 @@ Controlled by `townModel.isEditMode` (toggled via FAB):
 
 Party switching uses an inline bottom sheet built in `_showPartySwitcher()` (in `town_screen.dart`), triggered by the swap icon in the `PartySection` header:
 
-- **1 party**: Trailing icon is `group_add_rounded` → opens `CreatePartyScreen`
+- **1 party**: Trailing icon is `group_add_rounded` → opens `CreatePartySheet`
 - **2+ parties**: Trailing icon is `swap_horiz_rounded` → opens bottom sheet with party list + "Create new" button
 - **Bottom sheet pattern**: Title row ("Switch party" + "Create" button), divider, `ListTile` per party (active highlighted)
 
@@ -390,7 +398,7 @@ await CreateCampaignScreen.show(context, townModel);
 
 > **File**: `lib/ui/screens/create_party_sheet.dart`
 
-Pushed route for creating a new party within the active campaign.
+Modal bottom sheet (`showModalBottomSheet`, scroll-controlled) for creating a new party within the active campaign. `show()` returns `true` when a party was created.
 
 ### Invocation
 
@@ -414,7 +422,7 @@ Displays and edits a single character's stats, perks, masteries, and resources. 
 
 ### Architecture
 
-Uses a `Stack` with a background `ClassIconSvg` and a `CustomScrollView` with slivers for efficient scrolling and pinned headers. The background icon extends through both the header and chip nav bar, fading as the header collapses. A `ListenableBuilder` with a `ValueNotifier<double>` isolates icon opacity rebuilds from the rest of the widget tree.
+Uses a `Stack` with a background `ClassIconBackdrop` (`lib/ui/widgets/character/class_icon_backdrop.dart`) and a `CustomScrollView` with slivers for efficient scrolling and pinned headers. The background icon extends through both the header and chip nav bar, fading as the header collapses. A `ListenableBuilder` with a `ValueNotifier<double>` isolates icon opacity rebuilds from the rest of the widget tree.
 
 ```
 ┌─────────────────────────────────────┐
@@ -464,8 +472,8 @@ The `questAndNotes` chip is **conditional** — hidden for retired characters wi
 - Expands to a dynamic height based on content: base 172px + 32px for the traits row (or the italic "Jaws of the Lion" label that replaces it for JotL characters — view mode only) + 28px for retired label (via `viewModeMaxHeight()`)
 - Collapses to 56px (name only) on scroll; expanded content wrapped in `OverflowBox` for smooth collapse transitions
 - In edit mode with non-retired character: stays at 90px (name `TextFormField`)
-- Contains its own clipped `ClassIconSvg` (matching the Stack background icon position) so the opaque surface blocks scrolling content while the icon appears seamless
-- **Background tint**: Once content scrolls behind the pinned headers (scroll offset > collapse range), the `Material` background transitions from `surface` to an 8% primary tint via `TweenAnimationBuilder` (300ms). Resets instantly on character switch via `ValueKey(character.uuid)`.
+- Contains its own clipped `ClassIconBackdrop` (the same widget as the Stack background icon, so position, fade and colour always match) so the opaque surface blocks scrolling content while the icon appears seamless
+- **Background tint**: Once content scrolls behind the pinned headers (scroll offset > collapse range), the `Material` background transitions from `surface` to an 8% primary tint via `ScrollTintBuilder` (300ms). Resets instantly on character switch via `ValueKey(character.uuid)`.
 
 ### Chip Nav Bar
 
@@ -474,7 +482,7 @@ The `questAndNotes` chip is **conditional** — hidden for retired characters wi
 - **Scroll-spy**: `_onScroll` listener updates `_activeSection` based on which section key is closest to the top
 - **Tap-to-scroll**: `_scrollToSection` uses `Scrollable.ensureVisible` to compute target offset, then animates smoothly
 - Pinned below the character header
-- **Background**: In view mode (and retired edit mode), transparent when not overlapping content (lets Stack background icon show through); transitions to an 8% primary tint (`AppBarUtils.getTintedBackground`) when content scrolls behind it. Opacity follows scroll position directly (transparent as long as header is expanding), while the tint fades in smoothly via `TweenAnimationBuilder` (300ms). In edit mode (non-retired), always opaque — tint animates in/out based on `overlapsContent`. The app bar (`GHCAnimatedAppBar`) and character header (`CharacterHeaderDelegate`) also tint in sync using the same pattern.
+- **Background**: In view mode (and retired edit mode), transparent when not overlapping content (lets Stack background icon show through); transitions to an 8% primary tint (`AppBarUtils.getTintedBackground`) when content scrolls behind it. Opacity follows scroll position directly (transparent as long as header is expanding), while the tint fades in smoothly via `ScrollTintBuilder` (300ms). In edit mode (non-retired), always opaque — tint animates in/out based on `overlapsContent`. The app bar (`GHCAnimatedAppBar`) and character header (`CharacterHeaderDelegate`) also tint in sync using the same pattern.
 
 ### Section Cards
 
@@ -548,12 +556,13 @@ Renders inline — the parent (`QuestAndNotesCard`) provides the card wrapper. T
 
 ### Key Features
 
-- Uses `context.watch<CharactersModel>()` for reactive rebuilds
+- Uses `context.watchCharacterPage(character)` rather than `watch<CharactersModel>()`, so a swipe or another page's edit-mode toggle doesn't rebuild it (see `docs/viewmodels_reference.md#character-page-rebuilds`); tracks whether it is the current page with a model listener instead of a rebuild
+- `CharactersScreen` wraps each page in `CharacterPageTheme` (its own `Theme` from the character's color) and keys it by character UUID, and only rebuilds when the visible character list changes
 - Retired characters have disabled edit controls and strikethrough gold
-- Bottom padding adjusts for element sheet expansion state
+- Bottom padding (`fabBottomClearance`) keeps the last section clear of the FAB
 - `ValueKey` on form fields keyed to character UUID
 - Responsive max-width constraints via `ResponsiveLayout` (phones: fills screen, tablets: capped)
-- Scroll controller from `CharactersModel` for app bar animations
+- Owns its own `ScrollController` and offset notifier (pages stay alive across swipes, so a shared controller would attach to several scroll views); only the current page writes its offset to `CharactersModel.charScrollOffsetNotifier`, which drives the app bar tint, and a page re-publishes its offset when it becomes current
 
 ---
 
@@ -603,19 +612,19 @@ Multiple markers can combine (e.g., `‡*` = Hail's + Building 44).
 
 ### Card Sections
 
-**Enhancement Type Card** (`_EnhancementTypeCard`):
+**Enhancement Type Card** (`EnhancementTypeCard`, `lib/ui/widgets/calculator/enhancement_type_card.dart`):
 - Info button for category details
 - Enhancement selection opens `EnhancementTypeSelectorScreen`
 - Shows base cost, discounted cost, and applicable markers
 
-**Card Details Group Card** (`_CardDetailsGroupCard`):
+**Card Details Group Card** (`CardDetailsGroupCard`, `lib/ui/widgets/calculator/card_details_card.dart`):
 - Card Level slider (1-9) with base penalty (25×level)
-- Previous Enhancements segmented buttons (0-9) with penalty (75×count)
+- Previous Enhancements segmented buttons (0-3) with penalty (75×count)
 - Multiple Targets toggle (×2 for eligible enhancements)
 - Lost/Non-Persistent toggle (GH2E/FH: ×0.5)
 - Persistent toggle (FH only: ×3)
 
-**Discounts Group Card** (`_DiscountsGroupCard`):
+**Discounts Group Card** (`DiscountsGroupCard`, stateless, `lib/ui/widgets/calculator/discounts_card.dart`):
 - Toggle items for each discount type
 - Building 44 toggle opens `EnhancerDialog` for level configuration
 
@@ -639,7 +648,7 @@ The `ExpandableCostChip` widget shows:
 ### Key Features
 
 - Watches both `EnhancementCalculatorModel` and `ThemeProvider`
-- Dynamic calculation via `model.calculateCost(notify: false)`
+- Stateless; rebuilds when the model notifies (once per user action). Costs come from the model's cached calculator, which its setters invalidate
 - All toggles trigger cost recalculation
 - Info buttons use `InfoDialog` with rich text from `Strings`
 - Bottom padding adjusts for cost chip visibility
@@ -670,4 +679,3 @@ Horizontal PageView container for browsing all characters.
 - Page indicator dots showing current position
 - Filters retired characters based on `showRetired` toggle
 - Empty state prompts character creation
-- Element tracker sheet overlay (slides up from bottom)

@@ -1,5 +1,5 @@
 import 'package:auto_size_text/auto_size_text.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
@@ -17,7 +17,8 @@ class CheckmarksAndRetirementsRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final charactersModel = context.watch<CharactersModel>();
+    context.watchCharacterPage(character);
+    final charactersModel = context.read<CharactersModel>();
     final theme = Theme.of(context);
     final isRetired = character.isRetired;
 
@@ -34,8 +35,8 @@ class CheckmarksAndRetirementsRow extends StatelessWidget {
         ),
         // Vertical divider (matches CheckRowDivider style from perk rows)
         Container(
-          width: 1,
-          height: 52,
+          width: dividerThickness,
+          height: statDividerHeight,
           margin: const EdgeInsets.symmetric(horizontal: largePadding),
           color: theme.dividerTheme.color,
         ),
@@ -157,20 +158,20 @@ class CheckmarksAndRetirementsRow extends StatelessWidget {
                 child: Stack(
                   alignment: Alignment.centerRight,
                   children: [
-                    // We use 16 here because it's the widest of the numbers
-                    // between 0-18
+                    // 16 is the widest of the possible checkmark counts
                     const Opacity(opacity: 0, child: Text('16')),
                     Text('${character.checkMarks}'),
                   ],
                 ),
               ),
-              const Text('/18'),
+              const Text('/${Character.maxCheckMarks}'),
               IconButton(
                 iconSize: iconSizeSmall,
                 constraints: const BoxConstraints(),
                 padding: const EdgeInsets.all(tinyPadding),
                 icon: const Icon(Icons.add_circle_outline),
-                onPressed: character.checkMarks < 18 && !isRetired
+                onPressed:
+                    character.checkMarks < Character.maxCheckMarks && !isRetired
                     ? () => charactersModel.increaseCheckmark(character)
                     : null,
               ),

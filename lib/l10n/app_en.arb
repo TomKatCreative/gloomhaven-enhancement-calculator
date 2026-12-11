@@ -1,7 +1,5 @@
 {
   "@@locale": "en",
-  "appTitleIOS": "Gloomhaven Utility",
-  "appTitleAndroid": "Gloomhaven Companion",
   "search": "Search...",
   "close": "Close",
   "cancel": "Cancel",
@@ -51,15 +49,12 @@
   "battleGoals": "Battle goals",
   "cardLevel": "Card level",
   "previousEnhancements": "Previous enhancements",
-  "enhancementType": "Enhancement type",
   "actionDetails": "Enhancement",
   "cardDetails": "Card details",
   "discounts": "Discounts",
-  "enhancementCalculator": "Enhancement calculator",
   "enhancementGuidelines": "Enhancement guidelines",
   "type": "Select type...",
   "multipleTargets": "Multiple targets",
-  "generalGuidelines": "General guidelines",
   "scenario114Reward": "Scenario 114 reward",
   "forgottenCirclesSpoilers": "Forgotten Circles spoilers",
   "temporaryEnhancement": "Temporary enhancements",
@@ -76,7 +71,6 @@
   "reduceLevelPenalties": "and reduce level penalties by 10 gold per level",
   "reduceRepeatPenalties": "and reduce repeat penalties by 25 gold per enhancement",
   "hailsDiscount": "Hail's discount",
-  "lossNonPersistent": "Lost & non-persistent",
   "persistent": "Persistent",
   "eligibleFor": "Eligible for",
   "gameplay": "GAMEPLAY",
@@ -105,21 +99,20 @@
   "restore": "Restore",
   "restoreDescription": "Restore your characters from a backup file on your device",
   "filename": "Filename",
-  "saved": "Saved {filename}",
-  "@saved": {
-    "placeholders": {
-      "filename": {
-        "type": "String"
-      }
-    }
-  },
-  "filenameRequired": "Please enter a filename",
   "backupIncludes": "Your backup will include all characters, perks, masteries, and app settings (theme, calculator state, class unlocks).",
   "backupError": "Failed to create backup. Please try again.",
   "restoreWarning": "Restoring a backup file will overwrite all current characters and app settings (theme, calculator state, class unlocks). Do you wish to continue?",
   "errorDuringRestore": "Error during restore operation",
-  "restoreErrorMessage": "There was an error during the restoration process. Your existing data was saved and your backup hasn't been modified. Please contact the developer (through the Settings menu) with your existing backup file and this information:\n\n{error}",
+  "restoreErrorMessage": "There was an error during the restoration process. Your existing data was not changed and your backup file hasn't been modified. Please contact the developer (through the Settings menu) with your existing backup file and this information:\n\n{error}",
   "@restoreErrorMessage": {
+    "placeholders": {
+      "error": {
+        "type": "String"
+      }
+    }
+  },
+  "restoreAppliedErrorMessage": "The backup was restored, but there was an error loading it. Please restart the app. If the problem continues, contact the developer (through the Settings menu) with your backup file and this information:\n\n{error}",
+  "@restoreAppliedErrorMessage": {
     "placeholders": {
       "error": {
         "type": "String"
@@ -175,8 +168,6 @@
   "changePersonalQuestBody": "This will replace your current quest and reset all progress.",
   "removePersonalQuest": "Remove personal quest?",
   "removePersonalQuestBody": "This will remove your current quest and reset all progress.",
-  "comingSoon": "Coming soon...",
-  "noPersonalQuest": "No personal quest selected",
   "change": "Change",
   "remove": "Remove",
   "progressOf": "{current}/{target}",
@@ -248,7 +239,6 @@
   "switchParty": "Switch party",
   "renameCampaign": "Rename campaign",
   "renameParty": "Rename",
-  "checkmarks": "checkmarks",
   "openEnvelopeB": "Open envelope B",
   "noParty": "No party",
   "notAssignedToParty": "Not assigned to a party",
@@ -258,5 +248,145 @@
   "partyNotes": "Party notes",
   "achievements": "Achievements",
   "shopPriceModifier": "Shop",
-  "addPartyNotes": "Add party notes..."
+  "addPartyNotes": "Add party notes...",
+  "databaseTooNewTitle": "Update required",
+  "databaseTooNewMessage": "Your characters were saved by a newer version of this app. Update the app to continue. Your data has not been changed.",
+  "databaseOpenErrorTitle": "Couldn't load your characters",
+  "databaseOpenErrorMessage": "Something went wrong while loading your data. Your data has not been deleted. Export your database and contact the developer so it can be recovered.",
+  "exportDatabase": "Export database",
+  "exportDatabaseError": "Couldn't export the database. Please try again.",
+  "contactDeveloper": "Contact developer",
+  "errorDetails": "Error details",
+  "deleteCharacterBody": "Are you sure? This cannot be undone",
+  "itemDeleted": "{name} deleted",
+  "@itemDeleted": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "characterRetired": "{name} retired",
+  "@characterRetired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "characterUnretired": "{name} unretired",
+  "@characterUnretired": {
+    "placeholders": {
+      "name": {
+        "type": "String"
+      }
+    }
+  },
+  "show": "Show",
+  "newCharacter": "New character",
+  "customClasses": "Custom classes",
+  "customClassesWarningBody": "Please note that these classes are created by members of the 'Gloomhaven Custom Content Unity Guild' and are subject to change. Use at your own risk and report any incongruencies to the developer. More information can be found on the ",
+  "discordServer": "Discord server",
+  "dontShowAgain": "Don't show again",
+  "none": "None",
+  "gloomhaven2e": "Gloomhaven 2nd Edition",
+  "resourceHide": "Hide",
+  "resourceMetal": "Metal",
+  "resourceLumber": "Lumber",
+  "resourceArrowvine": "Arrowvine",
+  "resourceAxenut": "Axenut",
+  "resourceRockroot": "Rockroot",
+  "resourceFlamefruit": "Flamefruit",
+  "resourceCorpsecap": "Corpsecap",
+  "resourceSnowthistle": "Snowthistle",
+  "stepBaseCost": "Base cost ({enhancement})",
+  "@stepBaseCost": {
+    "placeholders": {
+      "enhancement": {
+        "type": "String"
+      }
+    }
+  },
+  "stepLostAction": "Lost action",
+  "stepLostNonPersistentAction": "Lost action (non-persistent)",
+  "stepPersistentAction": "Persistent action",
+  "stepEnhancerLevel2": "Enhancer Level 2",
+  "stepCardLevel": "Card level {level}",
+  "@stepCardLevel": {
+    "placeholders": {
+      "level": {
+        "type": "int"
+      }
+    }
+  },
+  "stepPreviousEnhancements": "{count} previous enhancement{count, plural, =1{} other{s}}",
+  "@stepPreviousEnhancements": {
+    "placeholders": {
+      "count": {
+        "type": "int"
+      }
+    }
+  },
+  "stepTemporaryEnhancement": "Temporary Enhancement (×0.8↑)",
+  "modifierPartyBoon": "Party Boon: −{amount}g/level",
+  "@modifierPartyBoon": {
+    "placeholders": {
+      "amount": {
+        "type": "int"
+      }
+    }
+  },
+  "modifierEnhancerLevel3": "Enhancer L3: −{amount}g/level",
+  "@modifierEnhancerLevel3": {
+    "placeholders": {
+      "amount": {
+        "type": "int"
+      }
+    }
+  },
+  "modifierEnhancerLevel4": "Enhancer L4: −{amount}g/enh.",
+  "@modifierEnhancerLevel4": {
+    "placeholders": {
+      "amount": {
+        "type": "int"
+      }
+    }
+  },
+  "modifierTemporaryEnhancement": "Temp. Enh.: −{amount}g",
+  "@modifierTemporaryEnhancement": {
+    "placeholders": {
+      "amount": {
+        "type": "int"
+      }
+    }
+  },
+  "sectionCharacter": "Character",
+  "sectionSummon": "Summon",
+  "sectionEffect": "Effect",
+  "sectionExistingHexes": "Existing hexes",
+  "stepHailsDiscount": "Hail's Discount",
+  "adjustValue": "Adjust {label}",
+  "@adjustValue": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "addSubtractPrompt": "Enter a value to add or subtract from your current {label}",
+  "@addSubtractPrompt": {
+    "placeholders": {
+      "label": {
+        "type": "String"
+      }
+    }
+  },
+  "currentValue": "Current: {value}",
+  "@currentValue": {
+    "placeholders": {
+      "value": {
+        "type": "int"
+      }
+    }
+  }
 }

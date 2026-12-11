@@ -1,7 +1,10 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gloomhaven_enhancement_calc/l10n/app_localizations_en.dart';
 import 'package:gloomhaven_enhancement_calc/data/enhancement_data.dart';
 import 'package:gloomhaven_enhancement_calc/models/enhancement.dart';
 import 'package:gloomhaven_enhancement_calc/models/game_edition.dart';
+
+final en = AppLocalizationsEn();
 
 void main() {
   group('Enhancement', () {
@@ -10,6 +13,7 @@ void main() {
         final enhancement = Enhancement(
           EnhancementCategory.charPlusOne,
           'Move',
+          assetKey: 'MOVE',
           ghCost: 30,
         );
 
@@ -20,6 +24,7 @@ void main() {
         final enhancement = Enhancement(
           EnhancementCategory.target,
           'Target',
+          assetKey: 'MOVE',
           ghCost: 50,
           fhCost: 75,
         );
@@ -31,6 +36,7 @@ void main() {
         final enhancement = Enhancement(
           EnhancementCategory.charPlusOne,
           'Move',
+          assetKey: 'MOVE',
           ghCost: 30,
         );
 
@@ -41,6 +47,7 @@ void main() {
         final enhancement = Enhancement(
           EnhancementCategory.target,
           'Target',
+          assetKey: 'MOVE',
           ghCost: 50,
           fhCost: 75,
         );
@@ -52,6 +59,7 @@ void main() {
         final enhancement = Enhancement(
           EnhancementCategory.charPlusOne,
           'Attack',
+          assetKey: 'MOVE',
           ghCost: 50,
         );
 
@@ -169,30 +177,73 @@ void main() {
     });
   });
 
+  group('Enhancement.isPlusOne', () {
+    const plusOneCategories = {
+      EnhancementCategory.charPlusOne,
+      EnhancementCategory.summonPlusOne,
+      EnhancementCategory.target,
+    };
+
+    for (final category in EnhancementCategory.values) {
+      test(
+        'is ${plusOneCategories.contains(category)} for ${category.name}',
+        () {
+          final enhancement = Enhancement(category, 'Test', assetKey: 'MOVE');
+          expect(enhancement.isPlusOne, plusOneCategories.contains(category));
+        },
+      );
+    }
+  });
+
+  group('Enhancement.isAvailableIn', () {
+    test('defaults to every edition', () {
+      final enhancement = Enhancement(
+        EnhancementCategory.charPlusOne,
+        'Test',
+        assetKey: 'MOVE',
+      );
+      for (final edition in GameEdition.values) {
+        expect(enhancement.isAvailableIn(edition), isTrue);
+      }
+    });
+
+    test('excludes only the listed editions', () {
+      final enhancement = Enhancement(
+        EnhancementCategory.posEffect,
+        'Test',
+        assetKey: 'MOVE',
+        excludedEditions: {GameEdition.gloomhaven},
+      );
+      expect(enhancement.isAvailableIn(GameEdition.gloomhaven), isFalse);
+      expect(enhancement.isAvailableIn(GameEdition.gloomhaven2e), isTrue);
+      expect(enhancement.isAvailableIn(GameEdition.frosthaven), isTrue);
+    });
+  });
+
   group('EnhancementCategory', () {
     group('sectionTitle', () {
       test('charPlusOne returns Character', () {
-        expect(EnhancementCategory.charPlusOne.sectionTitle, 'Character');
+        expect(EnhancementCategory.charPlusOne.sectionTitle(en), 'Character');
       });
 
       test('target returns Character', () {
-        expect(EnhancementCategory.target.sectionTitle, 'Character');
+        expect(EnhancementCategory.target.sectionTitle(en), 'Character');
       });
 
       test('summonPlusOne returns Summon', () {
-        expect(EnhancementCategory.summonPlusOne.sectionTitle, 'Summon');
+        expect(EnhancementCategory.summonPlusOne.sectionTitle(en), 'Summon');
       });
 
       test('posEffect returns Effect', () {
-        expect(EnhancementCategory.posEffect.sectionTitle, 'Effect');
+        expect(EnhancementCategory.posEffect.sectionTitle(en), 'Effect');
       });
 
       test('negEffect returns Effect', () {
-        expect(EnhancementCategory.negEffect.sectionTitle, 'Effect');
+        expect(EnhancementCategory.negEffect.sectionTitle(en), 'Effect');
       });
 
       test('hex returns Existing hexes', () {
-        expect(EnhancementCategory.hex.sectionTitle, 'Existing hexes');
+        expect(EnhancementCategory.hex.sectionTitle(en), 'Existing hexes');
       });
     });
 

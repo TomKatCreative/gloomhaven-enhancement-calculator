@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gloomhaven_enhancement_calc/utils/color_utils.dart';
 
@@ -97,18 +97,6 @@ void main() {
         minContrastRatio: 999.0,
       );
       expect(adjusted, anyOf(equals(Colors.black), equals(Colors.white)));
-    });
-  });
-
-  group('ColorUtils.readableTextColor', () {
-    test('delegates to ensureContrast', () {
-      // Same input → same output.
-      const fg = Color(0xff888888);
-      const bg = Colors.white;
-      expect(
-        ColorUtils.readableTextColor(fg, bg),
-        equals(ColorUtils.ensureContrast(fg, bg)),
-      );
     });
   });
 }

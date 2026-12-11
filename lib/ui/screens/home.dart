@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/scheduler.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
 import 'package:provider/provider.dart';
@@ -7,6 +7,7 @@ import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/models/character.dart';
 import 'package:gloomhaven_enhancement_calc/shared_prefs.dart';
 import 'package:gloomhaven_enhancement_calc/ui/dialogs/update_450_dialog.dart';
+import 'package:gloomhaven_enhancement_calc/ui/widgets/database_open_error_view.dart';
 import 'package:gloomhaven_enhancement_calc/ui/screens/characters_screen.dart';
 import 'package:gloomhaven_enhancement_calc/ui/screens/enhancement_calculator_screen.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/ghc_animated_app_bar.dart';
@@ -45,29 +46,35 @@ class _HomeState extends State<Home> {
 
   @override
   Widget build(BuildContext context) {
-    final appModel = context.watch<AppModel>();
-    final charactersModel = context.watch<CharactersModel>();
-    final enhancementModel = context.watch<EnhancementCalculatorModel>();
-    final townModel = context.watch<TownModel>();
-
-    const charactersPage = kTownSheetEnabled ? 1 : 0;
-    const calculatorPage = kTownSheetEnabled ? 2 : 1;
+    // Select only what the FAB needs, so changes elsewhere in these models
+    // (e.g. every calculator tap) don't rebuild the whole Scaffold.
+    final page = context.select<AppModel, int>((m) => m.page);
+    final hasCharacters = context.select<CharactersModel, bool>(
+      (m) => m.characters.isNotEmpty,
+    );
+    final charactersEditMode = context.select<CharactersModel, bool>(
+      (m) => m.isEditMode,
+    );
+    final calculatorFabHidden = context
+        .select<EnhancementCalculatorModel, bool>(
+          (m) => m.isSheetExpanded || !m.showCost,
+        );
+    // TownModel is lazy; only subscribe to it when the Town tab exists.
+    final hasCampaigns =
+        kTownSheetEnabled &&
+        context.select<TownModel, bool>((m) => m.campaigns.isNotEmpty);
+    final townEditMode =
+        kTownSheetEnabled &&
+        context.select<TownModel, bool>((m) => m.isEditMode);
 
     // Hide FAB when:
-    // - On town page (0) with no campaigns
+    // - On town page with no campaigns
     // - On characters page with no characters (empty state has inline button)
-    // - On characters page when element sheet is fully expanded
     // - On enhancement calculator page when cost chip is expanded or nothing to clear
     final hideFab =
-        (kTownSheetEnabled &&
-            appModel.page == 0 &&
-            townModel.campaigns.isEmpty) ||
-        (appModel.page == charactersPage &&
-            charactersModel.characters.isEmpty) ||
-        (appModel.page == charactersPage &&
-            charactersModel.isElementSheetFullExpanded) ||
-        (appModel.page == calculatorPage &&
-            (enhancementModel.isSheetExpanded || !enhancementModel.showCost));
+        (kTownSheetEnabled && page == kTownPageIndex && !hasCampaigns) ||
+        (page == kCharactersPageIndex && !hasCharacters) ||
+        (page == kCalculatorPageIndex && calculatorFabHidden);
 
     return Scaffold(
       // this is necessary to make notched FAB background transparent, effectively
@@ -78,13 +85,11 @@ class _HomeState extends State<Home> {
         physics: const NeverScrollableScrollPhysics(),
         controller: context.read<AppModel>().pageController,
         onPageChanged: (index) {
-          charactersModel.isEditMode = false;
-          if (kTownSheetEnabled) townModel.isEditMode = false;
+          context.read<CharactersModel>().isEditMode = false;
+          if (kTownSheetEnabled) context.read<TownModel>().isEditMode = false;
           context.read<AppModel>().page = index;
-          // Reset sheet expanded states when navigating between pages
+          // Reset the cost chip's expanded state when navigating between pages
           context.read<EnhancementCalculatorModel>().isSheetExpanded = false;
-          charactersModel.isElementSheetExpanded = false;
-          setState(() {});
         },
         children: [
           if (kTownSheetEnabled) const TownScreen(),
@@ -95,7 +100,7 @@ class _HomeState extends State<Home> {
                   snapshot.hasData) {
                 return const CharactersScreen();
               } else if (snapshot.hasError) {
-                return Text(snapshot.error.toString());
+                return DatabaseOpenErrorView(error: snapshot.error!);
               } else {
                 return SizedBox(
                   width: MediaQuery.of(context).size.width,
@@ -122,10 +127,10 @@ class _HomeState extends State<Home> {
           scale: hideFab ? 0.0 : 1.0,
           duration: animationDuration,
           child: _buildFab(
-            appModel,
-            charactersModel,
-            enhancementModel,
-            townModel,
+            page: page,
+            hasCampaigns: hasCampaigns,
+            townEditMode: townEditMode,
+            charactersEditMode: charactersEditMode,
           ),
         ),
       ),
@@ -133,32 +138,29 @@ class _HomeState extends State<Home> {
     );
   }
 
-  Widget _buildFab(
-    AppModel appModel,
-    CharactersModel charactersModel,
-    EnhancementCalculatorModel enhancementModel,
-    TownModel townModel,
-  ) {
-    const calculatorPage = kTownSheetEnabled ? 2 : 1;
-
+  Widget _buildFab({
+    required int page,
+    required bool hasCampaigns,
+    required bool townEditMode,
+    required bool charactersEditMode,
+  }) {
     // Town page: edit mode toggle FAB
-    if (kTownSheetEnabled &&
-        appModel.page == 0 &&
-        townModel.campaigns.isNotEmpty) {
+    if (kTownSheetEnabled && page == kTownPageIndex && hasCampaigns) {
       return FloatingActionButton(
         heroTag: null,
-        onPressed: () => townModel.isEditMode = !townModel.isEditMode,
-        child: Icon(
-          townModel.isEditMode ? Icons.edit_off_rounded : Icons.edit_rounded,
-        ),
+        onPressed: () {
+          final townModel = context.read<TownModel>();
+          townModel.isEditMode = !townModel.isEditMode;
+        },
+        child: Icon(townEditMode ? Icons.edit_off_rounded : Icons.edit_rounded),
       );
     }
 
     // Calculator page: clear FAB
-    if (appModel.page == calculatorPage) {
+    if (page == kCalculatorPageIndex) {
       return FloatingActionButton(
         heroTag: null,
-        onPressed: () => enhancementModel.resetCost(),
+        onPressed: () => context.read<EnhancementCalculatorModel>().resetCost(),
         child: const Icon(Icons.clear_rounded),
       );
     }
@@ -166,11 +168,12 @@ class _HomeState extends State<Home> {
     // Characters page: edit mode toggle FAB
     return FloatingActionButton(
       heroTag: null,
-      onPressed: () => charactersModel.isEditMode = !charactersModel.isEditMode,
+      onPressed: () {
+        final charactersModel = context.read<CharactersModel>();
+        charactersModel.isEditMode = !charactersModel.isEditMode;
+      },
       child: Icon(
-        charactersModel.isEditMode
-            ? Icons.edit_off_rounded
-            : Icons.edit_rounded,
+        charactersEditMode ? Icons.edit_off_rounded : Icons.edit_rounded,
       ),
     );
   }

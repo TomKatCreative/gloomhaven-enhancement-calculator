@@ -7,7 +7,7 @@ This document provides a comprehensive reference for the SQLite database schema,
 ## Overview
 
 - **Database Name**: `GloomhavenCompanion.db`
-- **Current Schema Version**: 20
+- **Current Schema Version**: 21
 - **ORM**: sqflite (direct SQL)
 - **Pattern**: Singleton DatabaseHelper
 
@@ -127,7 +127,9 @@ Join table linking characters to their mastery achievements.
 | `AssociatedMasteryId` | TEXT | NOT NULL | Mastery ID (format: `{classCode}_{variant}_{number}`, where `number` is 0-based from the mastery's explicit `number` field) |
 | `CharacterMasteryAchieved` | BOOL | NOT NULL | Achievement state |
 
-**Conditional creation**: Only created when `character.shouldShowMasteries == true`.
+**Conditional creation**: Only created when `character.shouldShowMasteries == true` (the class/variant has masteries in `MasteriesRepository`).
+
+**Reconciliation**: `DatabaseMigrations.reconcileCharacterRows` makes every character's `CharacterPerks`/`CharacterMasteries` rows exactly one per ID the app shows for its class and variant. It runs as the v21 step and at the end of every restore.
 
 ---
 
@@ -245,7 +247,7 @@ Accessed via `DatabaseHelper.instance.backupService`.
 | Method | Description |
 |--------|-------------|
 | `generateBackup()` | Export all tables + SharedPrefs as JSON string |
-| `restoreBackup(String)` | Restore from JSON with version validation, column patching, and safety fallback |
+| `restoreBackup(String)` | Validate the whole backup (throws `BackupException` with nothing changed), then replace all tables except MetaData and reconcile perk/mastery rows in one transaction, and apply prefs after it commits |
 
 ---
 
@@ -255,6 +257,7 @@ Accessed via `DatabaseHelper.instance.backupService`.
 
 | Version | Key Changes |
 |---------|-------------|
+| v1–v4 | App 3.0.0–3.2.1. Integer `_id` characters, `CharacterPerks.CharacterID`, uppercase class codes (`'BR'`, never rewritten). Upgrades only regenerated the Perks table |
 | v5 | UUID migration, perk table regeneration |
 | v6 | Perk cleanup, add Ruinmaw class |
 | v7 | Frosthaven perks, masteries table, resources |
@@ -271,23 +274,18 @@ Accessed via `DatabaseHelper.instance.backupService`.
 | v18 | Personal Quests table (24 GH quests), PQ columns on Characters |
 | v19 | Drop all definition tables (Perks, Masteries, PersonalQuests) — loaded from repositories |
 | v20 | Add `ShowResources` (toggles Resources section, default shown) and `IsJawsOfTheLion` (persists JotL edition choice, default 0) flags to Characters |
+| v21 | No schema change. Reconcile perk/mastery rows with each character's class and variant: backfill pre-v7 masteries (BUG-001), delete hidden 4.0.x mastery rows (BUG-002) |
 
 ### Critical Migrations
 
 #### v5: UUID Migration
 
-Converts integer character IDs to UUIDs for multi-device sync support.
-
-```sql
--- Before: CharacterId INTEGER PRIMARY KEY
--- After: CharacterUUID TEXT NOT NULL (with legacy CharacterId kept)
-```
+Rebuilds Characters and CharacterPerks around a text `Uuid` (`migrateToUuids`).
 
 **Process**:
-1. Create new Characters table with UUID column
-2. Generate UUIDs for existing characters
-3. Update CharacterPerks to use UUID references
-4. Keep legacy `CharacterId` for backward compatibility
+1. Rebuild CharacterPerks with `CharacterUuid` copied from the old integer `CharacterID`
+2. Rebuild Characters, dropping the v1–v4 `ClassColor`/`ClassIcon`/`ClassRace`/`ClassName` columns
+3. Set each existing character's `Uuid` to its integer `_id` as text (`'1'`, `'2'`, …) — no UUIDs are generated; only characters created from v5 on get real UUIDs
 
 #### v7: Frosthaven Support
 
@@ -317,15 +315,21 @@ Major schema overhaul for multi-edition class support.
 
 #### Infuser Perk Fix (v8)
 
-Historical correction for Infuser class perks 724-726 where a grouped perk was incorrectly set up:
+The legacy (4.0.0) Infuser list defined perk 9 as a single check instead of two, so its last two legacy rows are shifted: legacy **724 is perk 10** and **725 is perk 11**, and perk 9's second check had no legacy row. The v8 step inserts `infuser_base_11a` from 725's selection, moves 724's selection to 725 (→ `infuser_base_10a`), and clears 724 (→ `infuser_base_09b`, unselected). Proven for all four 724/725 combinations by `test/migration/legacy_id_mapping_test.dart`.
 
-```dart
-// If perk 724 selected, automatically select 725
-if (perk724Selected) {
-  UPDATE CharacterPerks SET isSelected = 1
-  WHERE perkId = 725 AND characterUuid = ?
-}
-```
+---
+
+### Opening the Database
+
+`DatabaseHelper._open` is the only place the database is opened.
+
+- **Copy before upgrade:** if the file on disk is older than the app's schema, `_copyBeforeUpgrade` first copies it to `GloomhavenCompanion.db.v<old>.bak` next to it (`DatabaseHelper.preUpgradeCopyPath`). A failed upgrade rolls back anyway; the copy is for an upgrade that succeeds but changes data wrongly, so a later version can recover it. One copy per version upgraded from. If the copy fails, the upgrade still runs. Fresh installs, same-version opens and downgrades make no copy.
+- **Upgrade:** `_onUpgrade` runs every step from `oldVersion` in one transaction, then stamps MetaData. Any failure rolls back everything, so the file stays at its old version and the next launch retries.
+- **Legacy repairs (`preSteps`):** some old data breaks a shipped step, so a repair runs just before that step, in the same transaction:
+  - before v6→v7, `dropLateV6DevTables` drops the mastery tables that late-v6 dev builds created (RISK-003);
+  - before v7→v8, `repairLegacyRows` deletes perk/mastery rows with no character and adds the missing Infuser 725 row (BUG-003). By then every database has the v7 layout, so one repair covers v1–v7.
+- **Downgrade:** a file from a newer app version is refused with `DatabaseTooNewException` (in `lib/data/database_too_new_exception.dart`). It is never deleted, so updating the app gets the data back (RISK-001).
+- **Failure screen:** if the open throws for any reason, `Home` shows `DatabaseOpenErrorView` in place of the Characters page. It offers **Export database** (shares the raw `.db` file from `DatabaseHelper.databasePath()`) and **Contact developer** (`sendSupportEmail` with the error attached).
 
 ---
 
@@ -414,30 +418,21 @@ The backup is a 3-element JSON array: `[tableNames, tableData, sharedPrefs]`.
 
 **Note**: All definition tables (Perks, Masteries, PersonalQuests) were removed in v19 and were never included in backup. Campaigns and Parties tables ARE included in backup (when `kTownSheetEnabled`) since they contain user-created data.
 
-**Minimum supported backup version**: DB schema v8 (app v4.2.0). Backups from older versions are rejected during restore with a descriptive error message.
+**Minimum supported backup version**: DB schema v8 (app v4.2.0). Backups from older versions are rejected during restore with a descriptive error message. Backups with no MetaData table (it arrived in v8) get the same message, naming the app as older than 4.2.0.
+
+**Restore is all-or-nothing.** The JSON shape, MetaData version, each character's class and variant, and the settings are all validated before anything is written. The wipe and inserts run in one transaction, so a failed insert rolls back to the user's data. The `MetaData` table is never cleared or restored, because it describes the running schema, not the backup.
 
 ---
 
 ## Migration Best Practices
 
-When adding new migrations:
+Migrations are tested end to end from every historical schema (v1 onward) by the harness in `test/migration/` and `test/backup/`. **Follow the checklist in [`database_migration_testing.md`](database_migration_testing.md#adding-a-migration)** — the tripwire test fails until the outgoing schema is frozen. Known data bugs the harness found are in [`known_data_bugs.md`](known_data_bugs.md).
 
-1. **Append only** - Never modify existing migrations
-2. **Increment version** - Update schema version in `database_helper.dart`
-3. **Add to map** - Add migration function to `_migrations` map
-4. **Handle nulls** - Account for existing data that may not have new columns
-5. **Test upgrade paths** - Verify migrations work from multiple prior versions
-6. **Update MetaData** - Call `updateMetaDataTable()` at end of migration
+In short:
 
-```dart
-// In database_migrations.dart
-static final Map<int, Future<void> Function(Transaction)> _migrations = {
-  // ... existing migrations
-  18: _migrateV17ToV18,
-};
-
-static Future<void> _migrateV17ToV18(Transaction txn) async {
-  // Your migration logic
-  await updateMetaDataTable(txn);
-}
-```
+1. **Append only** — never modify a step that has shipped (every push to `dev` ships to the internal track)
+2. **Bump** `_databaseVersion` in `database_helper.dart` and append a step to `_runMigrations` (key = the version upgraded *from*)
+3. **Match `_createTables`** for fresh installs, and add `??=` defaults in `DatabaseBackupService.restoreBackup` for older backups
+4. `_onUpgrade` stamps MetaData via `updateMetaDataTable()` after all steps — steps don't call it themselves
+5. **Legacy data fixes go in `preSteps`**, never in a shipped step. When old data breaks a shipped step, add a repair function to `DatabaseMigrations` and register it in `_runMigrations`' `preSteps` map under that step's key
+6. Run `flutter test` and the on-device run before release

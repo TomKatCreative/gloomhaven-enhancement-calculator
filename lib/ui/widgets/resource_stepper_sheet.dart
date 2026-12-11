@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/utils/themed_svg.dart';
@@ -143,7 +143,7 @@ class _ResourceStepperSheetState extends State<ResourceStepperSheet> {
                       horizontal: mediumPadding,
                     ),
                     child: SizedBox(
-                      width: 80,
+                      width: stepperFieldWidth,
                       child: TextField(
                         controller: _controller,
                         textAlign: TextAlign.center,

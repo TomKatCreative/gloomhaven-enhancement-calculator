@@ -9,12 +9,6 @@ class AppLocalizationsEn extends AppLocalizations {
   AppLocalizationsEn([String locale = 'en']) : super(locale);
 
   @override
-  String get appTitleIOS => 'Gloomhaven Utility';
-
-  @override
-  String get appTitleAndroid => 'Gloomhaven Companion';
-
-  @override
   String get search => 'Search...';
 
   @override
@@ -130,9 +124,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get previousEnhancements => 'Previous enhancements';
 
   @override
-  String get enhancementType => 'Enhancement type';
-
-  @override
   String get actionDetails => 'Enhancement';
 
   @override
@@ -142,9 +133,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get discounts => 'Discounts';
 
   @override
-  String get enhancementCalculator => 'Enhancement calculator';
-
-  @override
   String get enhancementGuidelines => 'Enhancement guidelines';
 
   @override
@@ -152,9 +140,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get multipleTargets => 'Multiple targets';
-
-  @override
-  String get generalGuidelines => 'General guidelines';
 
   @override
   String get scenario114Reward => 'Scenario 114 reward';
@@ -206,9 +191,6 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get hailsDiscount => 'Hail\'s discount';
-
-  @override
-  String get lossNonPersistent => 'Lost & non-persistent';
 
   @override
   String get persistent => 'Persistent';
@@ -300,14 +282,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get filename => 'Filename';
 
   @override
-  String saved(String filename) {
-    return 'Saved $filename';
-  }
-
-  @override
-  String get filenameRequired => 'Please enter a filename';
-
-  @override
   String get backupIncludes =>
       'Your backup will include all characters, perks, masteries, and app settings (theme, calculator state, class unlocks).';
 
@@ -323,7 +297,12 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String restoreErrorMessage(String error) {
-    return 'There was an error during the restoration process. Your existing data was saved and your backup hasn\'t been modified. Please contact the developer (through the Settings menu) with your existing backup file and this information:\n\n$error';
+    return 'There was an error during the restoration process. Your existing data was not changed and your backup file hasn\'t been modified. Please contact the developer (through the Settings menu) with your existing backup file and this information:\n\n$error';
+  }
+
+  @override
+  String restoreAppliedErrorMessage(String error) {
+    return 'The backup was restored, but there was an error loading it. Please restart the app. If the problem continues, contact the developer (through the Settings menu) with your backup file and this information:\n\n$error';
   }
 
   @override
@@ -417,12 +396,6 @@ class AppLocalizationsEn extends AppLocalizations {
   @override
   String get removePersonalQuestBody =>
       'This will remove your current quest and reset all progress.';
-
-  @override
-  String get comingSoon => 'Coming soon...';
-
-  @override
-  String get noPersonalQuest => 'No personal quest selected';
 
   @override
   String get change => 'Change';
@@ -575,9 +548,6 @@ class AppLocalizationsEn extends AppLocalizations {
   String get renameParty => 'Rename';
 
   @override
-  String get checkmarks => 'checkmarks';
-
-  @override
   String get openEnvelopeB => 'Open envelope B';
 
   @override
@@ -606,4 +576,187 @@ class AppLocalizationsEn extends AppLocalizations {
 
   @override
   String get addPartyNotes => 'Add party notes...';
+
+  @override
+  String get databaseTooNewTitle => 'Update required';
+
+  @override
+  String get databaseTooNewMessage =>
+      'Your characters were saved by a newer version of this app. Update the app to continue. Your data has not been changed.';
+
+  @override
+  String get databaseOpenErrorTitle => 'Couldn\'t load your characters';
+
+  @override
+  String get databaseOpenErrorMessage =>
+      'Something went wrong while loading your data. Your data has not been deleted. Export your database and contact the developer so it can be recovered.';
+
+  @override
+  String get exportDatabase => 'Export database';
+
+  @override
+  String get exportDatabaseError =>
+      'Couldn\'t export the database. Please try again.';
+
+  @override
+  String get contactDeveloper => 'Contact developer';
+
+  @override
+  String get errorDetails => 'Error details';
+
+  @override
+  String get deleteCharacterBody => 'Are you sure? This cannot be undone';
+
+  @override
+  String itemDeleted(String name) {
+    return '$name deleted';
+  }
+
+  @override
+  String characterRetired(String name) {
+    return '$name retired';
+  }
+
+  @override
+  String characterUnretired(String name) {
+    return '$name unretired';
+  }
+
+  @override
+  String get show => 'Show';
+
+  @override
+  String get newCharacter => 'New character';
+
+  @override
+  String get customClasses => 'Custom classes';
+
+  @override
+  String get customClassesWarningBody =>
+      'Please note that these classes are created by members of the \'Gloomhaven Custom Content Unity Guild\' and are subject to change. Use at your own risk and report any incongruencies to the developer. More information can be found on the ';
+
+  @override
+  String get discordServer => 'Discord server';
+
+  @override
+  String get dontShowAgain => 'Don\'t show again';
+
+  @override
+  String get none => 'None';
+
+  @override
+  String get gloomhaven2e => 'Gloomhaven 2nd Edition';
+
+  @override
+  String get resourceHide => 'Hide';
+
+  @override
+  String get resourceMetal => 'Metal';
+
+  @override
+  String get resourceLumber => 'Lumber';
+
+  @override
+  String get resourceArrowvine => 'Arrowvine';
+
+  @override
+  String get resourceAxenut => 'Axenut';
+
+  @override
+  String get resourceRockroot => 'Rockroot';
+
+  @override
+  String get resourceFlamefruit => 'Flamefruit';
+
+  @override
+  String get resourceCorpsecap => 'Corpsecap';
+
+  @override
+  String get resourceSnowthistle => 'Snowthistle';
+
+  @override
+  String stepBaseCost(String enhancement) {
+    return 'Base cost ($enhancement)';
+  }
+
+  @override
+  String get stepLostAction => 'Lost action';
+
+  @override
+  String get stepLostNonPersistentAction => 'Lost action (non-persistent)';
+
+  @override
+  String get stepPersistentAction => 'Persistent action';
+
+  @override
+  String get stepEnhancerLevel2 => 'Enhancer Level 2';
+
+  @override
+  String stepCardLevel(int level) {
+    return 'Card level $level';
+  }
+
+  @override
+  String stepPreviousEnhancements(int count) {
+    String _temp0 = intl.Intl.pluralLogic(
+      count,
+      locale: localeName,
+      other: 's',
+      one: '',
+    );
+    return '$count previous enhancement$_temp0';
+  }
+
+  @override
+  String get stepTemporaryEnhancement => 'Temporary Enhancement (×0.8↑)';
+
+  @override
+  String modifierPartyBoon(int amount) {
+    return 'Party Boon: −${amount}g/level';
+  }
+
+  @override
+  String modifierEnhancerLevel3(int amount) {
+    return 'Enhancer L3: −${amount}g/level';
+  }
+
+  @override
+  String modifierEnhancerLevel4(int amount) {
+    return 'Enhancer L4: −${amount}g/enh.';
+  }
+
+  @override
+  String modifierTemporaryEnhancement(int amount) {
+    return 'Temp. Enh.: −${amount}g';
+  }
+
+  @override
+  String get sectionCharacter => 'Character';
+
+  @override
+  String get sectionSummon => 'Summon';
+
+  @override
+  String get sectionEffect => 'Effect';
+
+  @override
+  String get sectionExistingHexes => 'Existing hexes';
+
+  @override
+  String get stepHailsDiscount => 'Hail\'s Discount';
+
+  @override
+  String adjustValue(String label) {
+    return 'Adjust $label';
+  }
+
+  @override
+  String addSubtractPrompt(String label) {
+    return 'Enter a value to add or subtract from your current $label';
+  }
+
+  @override
+  String currentValue(int value) {
+    return 'Current: $value';
+  }
 }

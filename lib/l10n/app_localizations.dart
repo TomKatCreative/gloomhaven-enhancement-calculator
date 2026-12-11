@@ -2,7 +2,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/widgets.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
+import 'package:material_ui/material_ui.dart' show GlobalMaterialLocalizations;
 import 'package:intl/intl.dart' as intl;
 
 import 'app_localizations_en.dart';
@@ -78,8 +78,7 @@ abstract class AppLocalizations {
   /// delegates.
   ///
   /// Returns a list of localizations delegates containing this delegate along with
-  /// GlobalMaterialLocalizations.delegate, GlobalCupertinoLocalizations.delegate,
-  /// and GlobalWidgetsLocalizations.delegate.
+  /// GlobalMaterialLocalizations.delegates.
   ///
   /// Additional delegates can be added by appending to this list in
   /// MaterialApp. This list does not have to be used at all if a custom list
@@ -87,9 +86,7 @@ abstract class AppLocalizations {
   static const List<LocalizationsDelegate<dynamic>> localizationsDelegates =
       <LocalizationsDelegate<dynamic>>[
         delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ];
 
   /// A list of this localizations delegate's supported locales.
@@ -97,18 +94,6 @@ abstract class AppLocalizations {
     Locale('en'),
     Locale('pt'),
   ];
-
-  /// No description provided for @appTitleIOS.
-  ///
-  /// In en, this message translates to:
-  /// **'Gloomhaven Utility'**
-  String get appTitleIOS;
-
-  /// No description provided for @appTitleAndroid.
-  ///
-  /// In en, this message translates to:
-  /// **'Gloomhaven Companion'**
-  String get appTitleAndroid;
 
   /// No description provided for @search.
   ///
@@ -320,12 +305,6 @@ abstract class AppLocalizations {
   /// **'Previous enhancements'**
   String get previousEnhancements;
 
-  /// No description provided for @enhancementType.
-  ///
-  /// In en, this message translates to:
-  /// **'Enhancement type'**
-  String get enhancementType;
-
   /// No description provided for @actionDetails.
   ///
   /// In en, this message translates to:
@@ -344,12 +323,6 @@ abstract class AppLocalizations {
   /// **'Discounts'**
   String get discounts;
 
-  /// No description provided for @enhancementCalculator.
-  ///
-  /// In en, this message translates to:
-  /// **'Enhancement calculator'**
-  String get enhancementCalculator;
-
   /// No description provided for @enhancementGuidelines.
   ///
   /// In en, this message translates to:
@@ -367,12 +340,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Multiple targets'**
   String get multipleTargets;
-
-  /// No description provided for @generalGuidelines.
-  ///
-  /// In en, this message translates to:
-  /// **'General guidelines'**
-  String get generalGuidelines;
 
   /// No description provided for @scenario114Reward.
   ///
@@ -469,12 +436,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Hail\'s discount'**
   String get hailsDiscount;
-
-  /// No description provided for @lossNonPersistent.
-  ///
-  /// In en, this message translates to:
-  /// **'Lost & non-persistent'**
-  String get lossNonPersistent;
 
   /// No description provided for @persistent.
   ///
@@ -644,18 +605,6 @@ abstract class AppLocalizations {
   /// **'Filename'**
   String get filename;
 
-  /// No description provided for @saved.
-  ///
-  /// In en, this message translates to:
-  /// **'Saved {filename}'**
-  String saved(String filename);
-
-  /// No description provided for @filenameRequired.
-  ///
-  /// In en, this message translates to:
-  /// **'Please enter a filename'**
-  String get filenameRequired;
-
   /// No description provided for @backupIncludes.
   ///
   /// In en, this message translates to:
@@ -683,8 +632,14 @@ abstract class AppLocalizations {
   /// No description provided for @restoreErrorMessage.
   ///
   /// In en, this message translates to:
-  /// **'There was an error during the restoration process. Your existing data was saved and your backup hasn\'t been modified. Please contact the developer (through the Settings menu) with your existing backup file and this information:\n\n{error}'**
+  /// **'There was an error during the restoration process. Your existing data was not changed and your backup file hasn\'t been modified. Please contact the developer (through the Settings menu) with your existing backup file and this information:\n\n{error}'**
   String restoreErrorMessage(String error);
+
+  /// No description provided for @restoreAppliedErrorMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'The backup was restored, but there was an error loading it. Please restart the app. If the problem continues, contact the developer (through the Settings menu) with your backup file and this information:\n\n{error}'**
+  String restoreAppliedErrorMessage(String error);
 
   /// No description provided for @createAll.
   ///
@@ -853,18 +808,6 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'This will remove your current quest and reset all progress.'**
   String get removePersonalQuestBody;
-
-  /// No description provided for @comingSoon.
-  ///
-  /// In en, this message translates to:
-  /// **'Coming soon...'**
-  String get comingSoon;
-
-  /// No description provided for @noPersonalQuest.
-  ///
-  /// In en, this message translates to:
-  /// **'No personal quest selected'**
-  String get noPersonalQuest;
 
   /// No description provided for @change.
   ///
@@ -1148,12 +1091,6 @@ abstract class AppLocalizations {
   /// **'Rename'**
   String get renameParty;
 
-  /// No description provided for @checkmarks.
-  ///
-  /// In en, this message translates to:
-  /// **'checkmarks'**
-  String get checkmarks;
-
   /// No description provided for @openEnvelopeB.
   ///
   /// In en, this message translates to:
@@ -1213,6 +1150,300 @@ abstract class AppLocalizations {
   /// In en, this message translates to:
   /// **'Add party notes...'**
   String get addPartyNotes;
+
+  /// No description provided for @databaseTooNewTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Update required'**
+  String get databaseTooNewTitle;
+
+  /// No description provided for @databaseTooNewMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Your characters were saved by a newer version of this app. Update the app to continue. Your data has not been changed.'**
+  String get databaseTooNewMessage;
+
+  /// No description provided for @databaseOpenErrorTitle.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t load your characters'**
+  String get databaseOpenErrorTitle;
+
+  /// No description provided for @databaseOpenErrorMessage.
+  ///
+  /// In en, this message translates to:
+  /// **'Something went wrong while loading your data. Your data has not been deleted. Export your database and contact the developer so it can be recovered.'**
+  String get databaseOpenErrorMessage;
+
+  /// No description provided for @exportDatabase.
+  ///
+  /// In en, this message translates to:
+  /// **'Export database'**
+  String get exportDatabase;
+
+  /// No description provided for @exportDatabaseError.
+  ///
+  /// In en, this message translates to:
+  /// **'Couldn\'t export the database. Please try again.'**
+  String get exportDatabaseError;
+
+  /// No description provided for @contactDeveloper.
+  ///
+  /// In en, this message translates to:
+  /// **'Contact developer'**
+  String get contactDeveloper;
+
+  /// No description provided for @errorDetails.
+  ///
+  /// In en, this message translates to:
+  /// **'Error details'**
+  String get errorDetails;
+
+  /// No description provided for @deleteCharacterBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Are you sure? This cannot be undone'**
+  String get deleteCharacterBody;
+
+  /// No description provided for @itemDeleted.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} deleted'**
+  String itemDeleted(String name);
+
+  /// No description provided for @characterRetired.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} retired'**
+  String characterRetired(String name);
+
+  /// No description provided for @characterUnretired.
+  ///
+  /// In en, this message translates to:
+  /// **'{name} unretired'**
+  String characterUnretired(String name);
+
+  /// No description provided for @show.
+  ///
+  /// In en, this message translates to:
+  /// **'Show'**
+  String get show;
+
+  /// No description provided for @newCharacter.
+  ///
+  /// In en, this message translates to:
+  /// **'New character'**
+  String get newCharacter;
+
+  /// No description provided for @customClasses.
+  ///
+  /// In en, this message translates to:
+  /// **'Custom classes'**
+  String get customClasses;
+
+  /// No description provided for @customClassesWarningBody.
+  ///
+  /// In en, this message translates to:
+  /// **'Please note that these classes are created by members of the \'Gloomhaven Custom Content Unity Guild\' and are subject to change. Use at your own risk and report any incongruencies to the developer. More information can be found on the '**
+  String get customClassesWarningBody;
+
+  /// No description provided for @discordServer.
+  ///
+  /// In en, this message translates to:
+  /// **'Discord server'**
+  String get discordServer;
+
+  /// No description provided for @dontShowAgain.
+  ///
+  /// In en, this message translates to:
+  /// **'Don\'t show again'**
+  String get dontShowAgain;
+
+  /// No description provided for @none.
+  ///
+  /// In en, this message translates to:
+  /// **'None'**
+  String get none;
+
+  /// No description provided for @gloomhaven2e.
+  ///
+  /// In en, this message translates to:
+  /// **'Gloomhaven 2nd Edition'**
+  String get gloomhaven2e;
+
+  /// No description provided for @resourceHide.
+  ///
+  /// In en, this message translates to:
+  /// **'Hide'**
+  String get resourceHide;
+
+  /// No description provided for @resourceMetal.
+  ///
+  /// In en, this message translates to:
+  /// **'Metal'**
+  String get resourceMetal;
+
+  /// No description provided for @resourceLumber.
+  ///
+  /// In en, this message translates to:
+  /// **'Lumber'**
+  String get resourceLumber;
+
+  /// No description provided for @resourceArrowvine.
+  ///
+  /// In en, this message translates to:
+  /// **'Arrowvine'**
+  String get resourceArrowvine;
+
+  /// No description provided for @resourceAxenut.
+  ///
+  /// In en, this message translates to:
+  /// **'Axenut'**
+  String get resourceAxenut;
+
+  /// No description provided for @resourceRockroot.
+  ///
+  /// In en, this message translates to:
+  /// **'Rockroot'**
+  String get resourceRockroot;
+
+  /// No description provided for @resourceFlamefruit.
+  ///
+  /// In en, this message translates to:
+  /// **'Flamefruit'**
+  String get resourceFlamefruit;
+
+  /// No description provided for @resourceCorpsecap.
+  ///
+  /// In en, this message translates to:
+  /// **'Corpsecap'**
+  String get resourceCorpsecap;
+
+  /// No description provided for @resourceSnowthistle.
+  ///
+  /// In en, this message translates to:
+  /// **'Snowthistle'**
+  String get resourceSnowthistle;
+
+  /// No description provided for @stepBaseCost.
+  ///
+  /// In en, this message translates to:
+  /// **'Base cost ({enhancement})'**
+  String stepBaseCost(String enhancement);
+
+  /// No description provided for @stepLostAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Lost action'**
+  String get stepLostAction;
+
+  /// No description provided for @stepLostNonPersistentAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Lost action (non-persistent)'**
+  String get stepLostNonPersistentAction;
+
+  /// No description provided for @stepPersistentAction.
+  ///
+  /// In en, this message translates to:
+  /// **'Persistent action'**
+  String get stepPersistentAction;
+
+  /// No description provided for @stepEnhancerLevel2.
+  ///
+  /// In en, this message translates to:
+  /// **'Enhancer Level 2'**
+  String get stepEnhancerLevel2;
+
+  /// No description provided for @stepCardLevel.
+  ///
+  /// In en, this message translates to:
+  /// **'Card level {level}'**
+  String stepCardLevel(int level);
+
+  /// No description provided for @stepPreviousEnhancements.
+  ///
+  /// In en, this message translates to:
+  /// **'{count} previous enhancement{count, plural, =1{} other{s}}'**
+  String stepPreviousEnhancements(int count);
+
+  /// No description provided for @stepTemporaryEnhancement.
+  ///
+  /// In en, this message translates to:
+  /// **'Temporary Enhancement (×0.8↑)'**
+  String get stepTemporaryEnhancement;
+
+  /// No description provided for @modifierPartyBoon.
+  ///
+  /// In en, this message translates to:
+  /// **'Party Boon: −{amount}g/level'**
+  String modifierPartyBoon(int amount);
+
+  /// No description provided for @modifierEnhancerLevel3.
+  ///
+  /// In en, this message translates to:
+  /// **'Enhancer L3: −{amount}g/level'**
+  String modifierEnhancerLevel3(int amount);
+
+  /// No description provided for @modifierEnhancerLevel4.
+  ///
+  /// In en, this message translates to:
+  /// **'Enhancer L4: −{amount}g/enh.'**
+  String modifierEnhancerLevel4(int amount);
+
+  /// No description provided for @modifierTemporaryEnhancement.
+  ///
+  /// In en, this message translates to:
+  /// **'Temp. Enh.: −{amount}g'**
+  String modifierTemporaryEnhancement(int amount);
+
+  /// No description provided for @sectionCharacter.
+  ///
+  /// In en, this message translates to:
+  /// **'Character'**
+  String get sectionCharacter;
+
+  /// No description provided for @sectionSummon.
+  ///
+  /// In en, this message translates to:
+  /// **'Summon'**
+  String get sectionSummon;
+
+  /// No description provided for @sectionEffect.
+  ///
+  /// In en, this message translates to:
+  /// **'Effect'**
+  String get sectionEffect;
+
+  /// No description provided for @sectionExistingHexes.
+  ///
+  /// In en, this message translates to:
+  /// **'Existing hexes'**
+  String get sectionExistingHexes;
+
+  /// No description provided for @stepHailsDiscount.
+  ///
+  /// In en, this message translates to:
+  /// **'Hail\'s Discount'**
+  String get stepHailsDiscount;
+
+  /// No description provided for @adjustValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Adjust {label}'**
+  String adjustValue(String label);
+
+  /// No description provided for @addSubtractPrompt.
+  ///
+  /// In en, this message translates to:
+  /// **'Enter a value to add or subtract from your current {label}'**
+  String addSubtractPrompt(String label);
+
+  /// No description provided for @currentValue.
+  ///
+  /// In en, this message translates to:
+  /// **'Current: {value}'**
+  String currentValue(int value);
 }
 
 class _AppLocalizationsDelegate

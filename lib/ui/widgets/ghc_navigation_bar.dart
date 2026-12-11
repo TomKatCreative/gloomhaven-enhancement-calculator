@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
@@ -26,7 +26,6 @@ class GHCNavigationBar extends StatelessWidget {
         final CharactersModel charactersModel = context.read<CharactersModel>();
         charactersModel.isScrolledToTop = true;
         charactersModel.isEditMode = false;
-        charactersModel.isElementSheetExpanded = false;
       },
       destinations: [
         if (kTownSheetEnabled)

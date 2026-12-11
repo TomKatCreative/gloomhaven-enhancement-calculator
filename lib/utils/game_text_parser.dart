@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/utils/game_text_tokenizer.dart';
 import 'package:gloomhaven_enhancement_calc/utils/game_text_tokens.dart';
 

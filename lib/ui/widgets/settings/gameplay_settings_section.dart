@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/data/constants.dart';
 import 'package:gloomhaven_enhancement_calc/data/strings.dart';
 import 'package:gloomhaven_enhancement_calc/l10n/app_localizations.dart';
@@ -183,7 +183,7 @@ class GameplaySettingsSection extends StatelessWidget {
       leading: const ThemedSvg(assetKey: 'ENHANCEMENTS'),
       title: Text(l10n.enhancementGuidelines),
       trailing: SizedBox(
-        width: 60, // Match Switch width for alignment
+        width: switchSlotWidth,
         child: Center(
           child: Icon(
             Icons.open_in_new,

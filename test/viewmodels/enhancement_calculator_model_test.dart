@@ -1,4 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
+import 'package:gloomhaven_enhancement_calc/l10n/app_localizations_en.dart';
+import 'package:gloomhaven_enhancement_calc/ui/widgets/calculator/calculation_step_text.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'package:gloomhaven_enhancement_calc/data/enhancement_data.dart';
@@ -55,6 +57,22 @@ Future<void> _setupPrefs({
   await SharedPrefs().init();
 }
 
+/// Sets up SharedPreferences with a seeded multi-target state.
+Future<void> _setupMultiTargetPrefs(
+  GameEdition edition, {
+  bool multipleTargets = false,
+  bool switchDisabled = false,
+}) async {
+  SharedPreferences.setMockInitialValues({
+    'gameEdition': edition.index,
+    'multipleTargetsSelected': multipleTargets,
+    'disableMultiTargetsSwitch': switchDisabled,
+  });
+  await SharedPrefs().init();
+}
+
+final en = AppLocalizationsEn();
+
 void main() {
   group('EnhancementCalculatorModel', () {
     group('Initial State', () {
@@ -94,6 +112,80 @@ void main() {
 
         expect(model.lostNonPersistent, isFalse);
         expect(model.persistent, isFalse);
+      });
+    });
+
+    group('Persisted enhancement key', () {
+      // Regression: the selection used to be stored as a list index, and Move
+      // is index 0 — the same value as "no selection" — so it was dropped.
+      test('Move selection survives a relaunch', () async {
+        await _setupPrefs();
+        final move = _findEnhancementByCategory(
+          'Move',
+          EnhancementCategory.charPlusOne,
+        );
+        EnhancementCalculatorModel().enhancementSelected(move);
+
+        final relaunched = EnhancementCalculatorModel();
+
+        expect(relaunched.enhancement, same(move));
+      });
+
+      test('unknown key loads as no selection', () async {
+        SharedPreferences.setMockInitialValues({
+          'enhancementKey': 'charPlusOne:Removed',
+        });
+        await SharedPrefs().init();
+
+        expect(EnhancementCalculatorModel().enhancement, isNull);
+      });
+
+      test('migrates a legacy index to a key', () async {
+        SharedPreferences.setMockInitialValues({'enhancementType': 1});
+        await SharedPrefs().init();
+
+        final model = EnhancementCalculatorModel();
+
+        expect(model.enhancement, same(EnhancementData.enhancements[1]));
+        expect(
+          SharedPrefs().enhancementKey,
+          EnhancementData.enhancements[1].key,
+        );
+        expect(SharedPrefs().enhancementTypeIndex, isNull);
+      });
+
+      test('legacy index 0 means no selection and is removed', () async {
+        SharedPreferences.setMockInitialValues({'enhancementType': 0});
+        await SharedPrefs().init();
+
+        expect(EnhancementCalculatorModel().enhancement, isNull);
+        expect(SharedPrefs().enhancementKey, isNull);
+        expect(SharedPrefs().enhancementTypeIndex, isNull);
+      });
+
+      test('key takes precedence over a legacy index', () async {
+        SharedPreferences.setMockInitialValues({
+          'enhancementKey': EnhancementData.enhancements[2].key,
+          'enhancementType': 1,
+        });
+        await SharedPrefs().init();
+
+        expect(
+          EnhancementCalculatorModel().enhancement,
+          same(EnhancementData.enhancements[2]),
+        );
+      });
+
+      test('resetCost clears both key and legacy index', () async {
+        await _setupPrefs();
+        final model = EnhancementCalculatorModel();
+        model.enhancementSelected(EnhancementData.enhancements[1]);
+        SharedPrefs().enhancementTypeIndex = 3;
+
+        model.resetCost();
+
+        expect(SharedPrefs().enhancementKey, isNull);
+        expect(SharedPrefs().enhancementTypeIndex, isNull);
       });
     });
 
@@ -205,6 +297,7 @@ void main() {
         final enhancement = Enhancement(
           EnhancementCategory.charPlusOne,
           'Test',
+          assetKey: 'MOVE',
           ghCost: 10,
         );
 
@@ -611,6 +704,7 @@ void main() {
         final enhancement = Enhancement(
           EnhancementCategory.charPlusOne,
           'Cheap',
+          assetKey: 'MOVE',
           ghCost: 5,
         );
 
@@ -778,7 +872,7 @@ void main() {
       });
     });
 
-    group('calculateCost() - End-to-End', () {
+    group('totalCost - End-to-End', () {
       test('enhancement only: totalCost = enhancementCost', () async {
         await _setupPrefs();
         final model = EnhancementCalculatorModel();
@@ -897,15 +991,15 @@ void main() {
         expect(model.totalCost, 104);
       });
 
-      test('notifyListeners called on calculateCost', () async {
+      test('setting cardLevel notifies once', () async {
         await _setupPrefs();
         final model = EnhancementCalculatorModel();
         int notifyCount = 0;
         model.addListener(() => notifyCount++);
 
-        model.cardLevel = 1; // triggers calculateCost which notifies
+        model.cardLevel = 1;
 
-        expect(notifyCount, greaterThan(0));
+        expect(notifyCount, 1);
       });
 
       test('complex FH calculation with enhancer levels', () async {
@@ -958,18 +1052,28 @@ void main() {
         expect(model.disableMultiTargetsSwitch, isTrue);
       });
 
-      test('Target forces multipleTargets OFF in GH2E', () async {
-        await _setupPrefs(edition: GameEdition.gloomhaven2e);
-        final model = EnhancementCalculatorModel();
+      // Each case below seeds the opposite of the expected multi-target state,
+      // so a test fails if enhancementSelected stops setting it.
+      for (final edition in [
+        GameEdition.gloomhaven2e,
+        GameEdition.frosthaven,
+      ]) {
+        test('Target forces multipleTargets OFF in ${edition.name}', () async {
+          await _setupMultiTargetPrefs(edition, multipleTargets: true);
+          final model = EnhancementCalculatorModel();
 
-        model.enhancementSelected(_findEnhancement('Target'));
+          model.enhancementSelected(_findEnhancement('Target'));
 
-        expect(model.multipleTargets, isFalse);
-        expect(model.disableMultiTargetsSwitch, isTrue);
-      });
+          expect(model.multipleTargets, isFalse);
+          expect(model.disableMultiTargetsSwitch, isTrue);
+        });
+      }
 
       test('Hex forces multipleTargets OFF and disables switch', () async {
-        await _setupPrefs(edition: GameEdition.gloomhaven);
+        await _setupMultiTargetPrefs(
+          GameEdition.gloomhaven,
+          multipleTargets: true,
+        );
         final model = EnhancementCalculatorModel();
 
         model.enhancementSelected(_findEnhancement('2 hexes'));
@@ -978,24 +1082,50 @@ void main() {
         expect(model.disableMultiTargetsSwitch, isTrue);
       });
 
-      test('Element in GH leaves switch enabled', () async {
-        await _setupPrefs(edition: GameEdition.gloomhaven);
-        final model = EnhancementCalculatorModel();
+      for (final name in ['Element', 'Wild Element']) {
+        test('$name in GH re-enables switch', () async {
+          await _setupMultiTargetPrefs(
+            GameEdition.gloomhaven,
+            switchDisabled: true,
+          );
+          final model = EnhancementCalculatorModel();
 
-        model.enhancementSelected(_findEnhancement('Element'));
+          model.enhancementSelected(_findEnhancement(name));
 
-        expect(model.disableMultiTargetsSwitch, isFalse);
-      });
+          expect(model.disableMultiTargetsSwitch, isFalse);
+        });
 
-      test('Element in GH2E disables switch and forces off', () async {
-        await _setupPrefs(edition: GameEdition.gloomhaven2e);
-        final model = EnhancementCalculatorModel();
+        for (final edition in [
+          GameEdition.gloomhaven2e,
+          GameEdition.frosthaven,
+        ]) {
+          test(
+            '$name in ${edition.name} disables switch and forces off',
+            () async {
+              await _setupMultiTargetPrefs(edition, multipleTargets: true);
+              final model = EnhancementCalculatorModel();
 
-        model.enhancementSelected(_findEnhancement('Element'));
+              model.enhancementSelected(_findEnhancement(name));
 
-        expect(model.multipleTargets, isFalse);
-        expect(model.disableMultiTargetsSwitch, isTrue);
-      });
+              expect(model.multipleTargets, isFalse);
+              expect(model.disableMultiTargetsSwitch, isTrue);
+            },
+          );
+        }
+      }
+
+      for (final edition in [GameEdition.gloomhaven, GameEdition.frosthaven]) {
+        test('Summon in ${edition.name} re-enables switch', () async {
+          await _setupMultiTargetPrefs(edition, switchDisabled: true);
+          final model = EnhancementCalculatorModel();
+
+          model.enhancementSelected(
+            _findEnhancementByCategory('HP', EnhancementCategory.summonPlusOne),
+          );
+
+          expect(model.disableMultiTargetsSwitch, isFalse);
+        });
+      }
 
       test('Summon clears persistent', () async {
         SharedPreferences.setMockInitialValues({
@@ -1012,12 +1142,26 @@ void main() {
         expect(model.persistent, isFalse);
       });
 
-      test('default enhancement enables multi-target switch', () async {
-        await _setupPrefs();
+      test('default enhancement re-enables multi-target switch', () async {
+        await _setupMultiTargetPrefs(
+          GameEdition.gloomhaven,
+          switchDisabled: true,
+        );
         final model = EnhancementCalculatorModel();
 
         model.enhancementSelected(_findEnhancement('Wound'));
 
+        expect(model.disableMultiTargetsSwitch, isFalse);
+      });
+
+      test('selecting Wound after a hex re-enables the switch', () async {
+        await _setupPrefs();
+        final model = EnhancementCalculatorModel();
+
+        model.enhancementSelected(_findEnhancement('2 hexes'));
+        expect(model.disableMultiTargetsSwitch, isTrue);
+
+        model.enhancementSelected(_findEnhancement('Wound'));
         expect(model.disableMultiTargetsSwitch, isFalse);
       });
 
@@ -1074,6 +1218,9 @@ void main() {
         model.gameEdition = GameEdition.gloomhaven2e;
 
         expect(model.enhancement, isNull);
+        // The stale key is cleared too, so a relaunch doesn't restore it.
+        expect(SharedPrefs().enhancementKey, isNull);
+        expect(EnhancementCalculatorModel().enhancement, isNull);
       });
 
       test('Ward cleared when switching to GH', () async {
@@ -1086,9 +1233,12 @@ void main() {
         model.gameEdition = GameEdition.gloomhaven;
 
         expect(model.enhancement, isNull);
+        // The stale key is cleared too, so a relaunch doesn't restore it.
+        expect(SharedPrefs().enhancementKey, isNull);
+        expect(EnhancementCalculatorModel().enhancement, isNull);
       });
 
-      test('calls notifyListeners', () async {
+      test('notifies once', () async {
         await _setupPrefs();
         final model = EnhancementCalculatorModel();
         int notifyCount = 0;
@@ -1096,7 +1246,7 @@ void main() {
 
         model.gameEdition = GameEdition.gloomhaven;
 
-        expect(notifyCount, greaterThan(0));
+        expect(notifyCount, 1);
       });
 
       test('edition getter returns cached value', () async {
@@ -1135,18 +1285,52 @@ void main() {
         expect(model.persistent, isFalse);
       });
 
-      test('clears SharedPrefs keys', () async {
-        await _setupPrefs();
+      test('removes the per-card input keys', () async {
+        SharedPreferences.setMockInitialValues({
+          'gameEdition': GameEdition.frosthaven.index,
+          'targetCardLvl': 2,
+          'enhancementsOnTargetAction': 1,
+          'enhancementKey': EnhancementData.enhancements[1].key,
+          'enhancementType': 3,
+          'disableMultiTargetsSwitch': true,
+          'multipleTargetsSelected': true,
+          'lostNonPersistent': true,
+          'persistent': true,
+        });
+        await SharedPrefs().init();
         final model = EnhancementCalculatorModel();
 
-        model.cardLevel = 2;
         model.resetCost();
 
-        expect(SharedPrefs().targetCardLvl, 0);
-        expect(SharedPrefs().previousEnhancements, 0);
+        final prefs = await SharedPreferences.getInstance();
+        expect(prefs.getKeys(), unorderedEquals(['gameEdition']));
       });
 
-      test('calls notifyListeners', () async {
+      test('keeps edition, party boon, discount and enhancer levels', () async {
+        await _setupPrefs(
+          edition: GameEdition.frosthaven,
+          partyBoon: true,
+          hailsDiscount: true,
+          temporaryEnhancementMode: true,
+          enhancerLvl3: true,
+        );
+        final model = EnhancementCalculatorModel();
+
+        model.resetCost();
+
+        expect(model.edition, GameEdition.frosthaven);
+        expect(model.partyBoon, isTrue);
+        expect(model.hailsDiscount, isTrue);
+        expect(model.temporaryEnhancementMode, isTrue);
+        expect(model.enhancerLvl3, isTrue);
+        expect(SharedPrefs().partyBoon, isTrue);
+        expect(SharedPrefs().hailsDiscount, isTrue);
+        expect(SharedPrefs().temporaryEnhancementMode, isTrue);
+        expect(SharedPrefs().enhancerLvl1, isTrue);
+        expect(SharedPrefs().enhancerLvl3, isTrue);
+      });
+
+      test('notifies once', () async {
         await _setupPrefs();
         final model = EnhancementCalculatorModel();
         int notifyCount = 0;
@@ -1154,7 +1338,7 @@ void main() {
 
         model.resetCost();
 
-        expect(notifyCount, greaterThan(0));
+        expect(notifyCount, 1);
       });
     });
 
@@ -1177,7 +1361,7 @@ void main() {
         final steps = model.getCalculationBreakdown();
 
         expect(steps.length, 1);
-        expect(steps[0].description, contains('+1 Move'));
+        expect(steps[0].title(en), contains('+1 Move'));
         expect(steps[0].value, 30);
         expect(steps[0].formula, '30g');
       });
@@ -1193,7 +1377,7 @@ void main() {
         final steps = model.getCalculationBreakdown();
 
         expect(steps.length, 2);
-        expect(steps[1].description, 'Multiple targets');
+        expect(steps[1].title(en), 'Multiple targets');
         expect(steps[1].formula, '×2');
         expect(steps[1].value, 150);
       });
@@ -1215,7 +1399,7 @@ void main() {
         final steps = model.getCalculationBreakdown();
         final lostStep = steps.firstWhere((s) => s.formula == '÷2');
 
-        expect(lostStep.description, 'Lost action');
+        expect(lostStep.title(en), 'Lost action');
         expect(lostStep.value, 25);
       });
 
@@ -1234,7 +1418,7 @@ void main() {
         final steps = model.getCalculationBreakdown();
         final lostStep = steps.firstWhere((s) => s.formula == '÷2');
 
-        expect(lostStep.description, 'Lost action (non-persistent)');
+        expect(lostStep.title(en), 'Lost action (non-persistent)');
       });
 
       test('card level step shows formula', () async {
@@ -1246,8 +1430,8 @@ void main() {
         final steps = model.getCalculationBreakdown();
 
         expect(steps.length, 1);
-        expect(steps[0].description, 'Card level 3');
-        expect(steps[0].modifier, contains('Party Boon'));
+        expect(steps[0].title(en), 'Card level 3');
+        expect(steps[0].modifierText(en), contains('Party Boon'));
       });
 
       test('previous enhancements step with temp -20g', () async {
@@ -1258,7 +1442,7 @@ void main() {
 
         final steps = model.getCalculationBreakdown();
         final prevStep = steps.firstWhere(
-          (s) => s.description.contains('previous'),
+          (s) => s.title(en).contains('previous'),
         );
 
         expect(prevStep.formula, contains('− 20g'));
@@ -1276,10 +1460,10 @@ void main() {
 
         final steps = model.getCalculationBreakdown();
         final tempStep = steps.lastWhere(
-          (s) => s.description.contains('Temporary'),
+          (s) => s.title(en).contains('Temporary'),
         );
 
-        expect(tempStep.description, contains('×0.8'));
+        expect(tempStep.title(en), contains('×0.8'));
       });
     });
 
@@ -1380,7 +1564,7 @@ void main() {
         model.partyBoon = true;
 
         expect(model.partyBoon, isTrue);
-        expect(notifyCount, greaterThan(0));
+        expect(notifyCount, 1);
         // With party boon: 25 - 5 = 20
         expect(model.cardLevelPenalty(1), 20);
       });
@@ -1417,7 +1601,9 @@ void main() {
         model.enhancerLvl2 = true;
 
         expect(model.enhancerLvl2, isTrue);
+        expect(SharedPrefs().enhancerLvl1, isTrue);
         expect(SharedPrefs().enhancerLvl2, isTrue);
+        expect(SharedPrefs().enhancerLvl3, isFalse);
       });
 
       test('enhancerLvl3 setter cascades to lvl2', () async {
@@ -1428,6 +1614,11 @@ void main() {
 
         expect(model.enhancerLvl3, isTrue);
         expect(model.enhancerLvl2, isTrue);
+        expect(model.enhancerLvl4, isFalse);
+        expect(SharedPrefs().enhancerLvl1, isTrue);
+        expect(SharedPrefs().enhancerLvl2, isTrue);
+        expect(SharedPrefs().enhancerLvl3, isTrue);
+        expect(SharedPrefs().enhancerLvl4, isFalse);
       });
 
       test('enhancerLvl4 setter cascades to lvl2 and lvl3', () async {
@@ -1439,6 +1630,10 @@ void main() {
         expect(model.enhancerLvl4, isTrue);
         expect(model.enhancerLvl3, isTrue);
         expect(model.enhancerLvl2, isTrue);
+        expect(SharedPrefs().enhancerLvl1, isTrue);
+        expect(SharedPrefs().enhancerLvl2, isTrue);
+        expect(SharedPrefs().enhancerLvl3, isTrue);
+        expect(SharedPrefs().enhancerLvl4, isTrue);
       });
 
       test('disabling enhancerLvl2 cascades to clear lvl3 and lvl4', () async {
@@ -1452,6 +1647,67 @@ void main() {
         expect(model.enhancerLvl2, isFalse);
         expect(model.enhancerLvl3, isFalse);
         expect(model.enhancerLvl4, isFalse);
+        expect(SharedPrefs().enhancerLvl1, isTrue);
+        expect(SharedPrefs().enhancerLvl2, isFalse);
+        expect(SharedPrefs().enhancerLvl3, isFalse);
+        expect(SharedPrefs().enhancerLvl4, isFalse);
+      });
+
+      test('disabling enhancerLvl3 keeps lvl2 and clears lvl4', () async {
+        await _setupPrefs(edition: GameEdition.frosthaven, enhancerLvl4: true);
+        final model = EnhancementCalculatorModel();
+
+        model.enhancerLvl3 = false;
+
+        expect(model.enhancerLvl2, isTrue);
+        expect(model.enhancerLvl3, isFalse);
+        expect(model.enhancerLvl4, isFalse);
+        expect(SharedPrefs().enhancerLvl2, isTrue);
+        expect(SharedPrefs().enhancerLvl3, isFalse);
+        expect(SharedPrefs().enhancerLvl4, isFalse);
+      });
+
+      test('enabling a lower level keeps higher levels', () async {
+        await _setupPrefs(edition: GameEdition.frosthaven, enhancerLvl4: true);
+        final model = EnhancementCalculatorModel();
+
+        model.enhancerLvl2 = true;
+
+        expect(model.enhancerLvl3, isTrue);
+        expect(model.enhancerLvl4, isTrue);
+      });
+
+      test('keeps levels restored without reloadFromPrefs', () async {
+        await _setupPrefs(edition: GameEdition.frosthaven);
+        final model = EnhancementCalculatorModel();
+
+        // A restore wrote new levels, but the model was never reloaded.
+        SharedPrefs().importFromBackup({
+          'enhancerLevels': {
+            'enhancerLvl1': true,
+            'enhancerLvl2': true,
+            'enhancerLvl3': true,
+            'enhancerLvl4': true,
+          },
+        });
+
+        model.enhancerLvl2 = true;
+
+        expect(model.enhancerLvl3, isTrue);
+        expect(model.enhancerLvl4, isTrue);
+        expect(SharedPrefs().enhancerLvl3, isTrue);
+        expect(SharedPrefs().enhancerLvl4, isTrue);
+      });
+
+      test('a toggle that cascades notifies once', () async {
+        await _setupPrefs(edition: GameEdition.frosthaven);
+        final model = EnhancementCalculatorModel();
+        int notifyCount = 0;
+        model.addListener(() => notifyCount++);
+
+        model.enhancerLvl4 = true;
+
+        expect(notifyCount, 1);
       });
     });
 
@@ -1522,7 +1778,7 @@ void main() {
         expect(model.totalCost, 0);
       });
 
-      test('handles enhancementTypeIndex of 0 (no selection)', () async {
+      test('handles a cleared enhancementKey (no selection)', () async {
         await _setupPrefs();
         final model = EnhancementCalculatorModel();
 
@@ -1533,10 +1789,269 @@ void main() {
         expect(model.enhancement, isNotNull);
 
         // Reset via prefs
-        SharedPrefs().enhancementTypeIndex = 0;
+        SharedPrefs().enhancementKey = null;
         model.reloadFromPrefs();
 
         expect(model.enhancement, isNull);
+      });
+    });
+
+    group('notifies once per change', () {
+      /// Builds a model from [values] and counts its notifications.
+      Future<(EnhancementCalculatorModel, int Function())> countingModel(
+        Map<String, Object> values,
+      ) async {
+        SharedPreferences.setMockInitialValues(values);
+        await SharedPrefs().init();
+        final model = EnhancementCalculatorModel();
+        var count = 0;
+        model.addListener(() => count++);
+        return (model, () => count);
+      }
+
+      test('selecting Target in GH', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.gloomhaven.index,
+        });
+
+        model.enhancementSelected(_findEnhancement('Target'));
+
+        expect(count(), 1);
+        expect(SharedPrefs().multipleTargetsSwitch, isTrue);
+        expect(SharedPrefs().disableMultiTargetSwitch, isTrue);
+      });
+
+      test('selecting a summon in GH2E with lost and persistent on', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.gloomhaven2e.index,
+          'lostNonPersistent': true,
+          'persistent': true,
+        });
+
+        model.enhancementSelected(
+          _findEnhancementByCategory('HP', EnhancementCategory.summonPlusOne),
+        );
+
+        expect(count(), 1);
+        expect(SharedPrefs().lostNonPersistent, isFalse);
+        expect(SharedPrefs().persistent, isFalse);
+      });
+
+      test('switching FH to GH with persistent on and Ward selected', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.frosthaven.index,
+          'persistent': true,
+          'enhancementKey': _findEnhancement('Ward').key,
+        });
+        expect(model.enhancement?.name, 'Ward');
+
+        model.gameEdition = GameEdition.gloomhaven;
+
+        expect(count(), 1);
+        expect(model.persistent, isFalse);
+        expect(SharedPrefs().persistent, isFalse);
+        expect(model.enhancement, isNull);
+        expect(SharedPrefs().enhancementKey, isNull);
+      });
+
+      test('switching GH2E to GH with lost on', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.gloomhaven2e.index,
+          'lostNonPersistent': true,
+        });
+
+        model.gameEdition = GameEdition.gloomhaven;
+
+        expect(count(), 1);
+        expect(SharedPrefs().lostNonPersistent, isFalse);
+      });
+
+      test('setting persistent while lost is on', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.frosthaven.index,
+          'lostNonPersistent': true,
+        });
+
+        model.persistent = true;
+
+        expect(count(), 1);
+        expect(model.lostNonPersistent, isFalse);
+        expect(SharedPrefs().lostNonPersistent, isFalse);
+        expect(SharedPrefs().persistent, isTrue);
+      });
+
+      test('setting lost while persistent is on', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.frosthaven.index,
+          'persistent': true,
+        });
+
+        model.lostNonPersistent = true;
+
+        expect(count(), 1);
+        expect(model.persistent, isFalse);
+        expect(SharedPrefs().persistent, isFalse);
+        expect(SharedPrefs().lostNonPersistent, isTrue);
+      });
+
+      test('reloadFromPrefs', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.gloomhaven.index,
+        });
+
+        model.reloadFromPrefs();
+
+        expect(count(), 1);
+      });
+
+      test('enhancer level setters, including a cascade', () async {
+        final (model, count) = await countingModel({
+          'gameEdition': GameEdition.frosthaven.index,
+        });
+
+        model.enhancerLvl2 = true;
+        expect(count(), 1);
+        model.enhancerLvl3 = true;
+        expect(count(), 2);
+        model.enhancerLvl4 = true;
+        expect(count(), 3);
+        model.enhancerLvl2 = false;
+        expect(count(), 4);
+        expect(model.hasAnyEnhancerUpgrades, isFalse);
+      });
+    });
+
+    group('setters refresh an already-computed cost', () {
+      final attackKey = _findEnhancementByCategory(
+        'Attack',
+        EnhancementCategory.charPlusOne,
+      ).key;
+
+      /// Seeds [values], reads the cost once so the calculator is cached,
+      /// applies [mutate], and checks the cost changed and matches a model
+      /// built fresh from the prefs the mutation wrote.
+      Future<void> expectFreshCost(
+        Map<String, Object> values,
+        void Function(EnhancementCalculatorModel model) mutate,
+      ) async {
+        SharedPreferences.setMockInitialValues(values);
+        await SharedPrefs().init();
+        final model = EnhancementCalculatorModel();
+        final before = model.totalCost;
+
+        mutate(model);
+
+        expect(model.totalCost, isNot(before));
+        expect(model.totalCost, EnhancementCalculatorModel().totalCost);
+      }
+
+      Map<String, Object> seed(
+        GameEdition edition, [
+        Map<String, Object> extra = const {},
+      ]) => {
+        'gameEdition': edition.index,
+        'enhancementKey': attackKey,
+        ...extra,
+      };
+
+      test('enhancementSelected', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven),
+          (m) => m.enhancementSelected(
+            _findEnhancementByCategory('Move', EnhancementCategory.charPlusOne),
+          ),
+        );
+      });
+
+      test('cardLevel', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven),
+          (m) => m.cardLevel = 2,
+        );
+      });
+
+      test('previousEnhancements', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven),
+          (m) => m.previousEnhancements = 1,
+        );
+      });
+
+      test('multipleTargets', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven),
+          (m) => m.multipleTargets = true,
+        );
+      });
+
+      test('hailsDiscount', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven),
+          (m) => m.hailsDiscount = true,
+        );
+      });
+
+      test('temporaryEnhancementMode', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven),
+          (m) => m.temporaryEnhancementMode = true,
+        );
+      });
+
+      test('partyBoon', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven, {'targetCardLvl': 1}),
+          (m) => m.partyBoon = true,
+        );
+      });
+
+      test('lostNonPersistent', () async {
+        await expectFreshCost(
+          seed(GameEdition.frosthaven),
+          (m) => m.lostNonPersistent = true,
+        );
+      });
+
+      test('persistent', () async {
+        await expectFreshCost(
+          seed(GameEdition.frosthaven),
+          (m) => m.persistent = true,
+        );
+      });
+
+      test('enhancerLvl2', () async {
+        await expectFreshCost(
+          seed(GameEdition.frosthaven),
+          (m) => m.enhancerLvl2 = true,
+        );
+      });
+
+      test('enhancerLvl3', () async {
+        await expectFreshCost(
+          seed(GameEdition.frosthaven, {'targetCardLvl': 1}),
+          (m) => m.enhancerLvl3 = true,
+        );
+      });
+
+      test('enhancerLvl4', () async {
+        await expectFreshCost(
+          seed(GameEdition.frosthaven, {'enhancementsOnTargetAction': 1}),
+          (m) => m.enhancerLvl4 = true,
+        );
+      });
+
+      test('gameEdition clearing the lost modifier', () async {
+        await expectFreshCost(
+          seed(GameEdition.gloomhaven2e, {'lostNonPersistent': true}),
+          (m) => m.gameEdition = GameEdition.gloomhaven,
+        );
+      });
+
+      test('reloadFromPrefs after an external write', () async {
+        await expectFreshCost(seed(GameEdition.gloomhaven), (m) {
+          SharedPrefs().hailsDiscount = true;
+          m.reloadFromPrefs();
+        });
       });
     });
   });
