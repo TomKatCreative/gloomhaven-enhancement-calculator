@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_helper.dart';
 import 'package:gloomhaven_enhancement_calc/data/database_too_new_exception.dart';
@@ -170,6 +172,78 @@ void defineIdempotenceTests() {
         await expectRefusedAndUntouched(before);
         await expectRefusedAndUntouched(before);
       });
+
+      test('is not copied', () async {
+        final before = await newer();
+        await expectRefusedAndUntouched(before);
+        expect(_preUpgradeCopies(before.path), isEmpty);
+      });
+    });
+
+    group('copy before upgrade', () {
+      for (final version in [1, DatabaseHelper.currentVersion - 1]) {
+        test('keeps a v$version database exactly as it was', () async {
+          final path = await frozen(version);
+          final raw = await rawOpen(path);
+          final master = await masterDump(raw);
+          final data = await dataDump(raw);
+          await raw.close();
+
+          await openThroughApp(path);
+          await closeApp();
+
+          final copyPath = DatabaseHelper.preUpgradeCopyPath(path, version);
+          expect(_preUpgradeCopies(path), [copyPath]);
+          final copy = await rawOpen(copyPath);
+          expect(await userVersion(copy), version);
+          expect(await masterDump(copy), master);
+          expect(await dataDump(copy), data);
+          await copy.close();
+        });
+      }
+
+      test('is not made for a fresh install', () async {
+        final path = tempDbPath(createTempDbDir());
+        await openThroughApp(path);
+        expect(_preUpgradeCopies(path), isEmpty);
+      });
+
+      test('is not made when no upgrade runs', () async {
+        final path = await frozen(DatabaseHelper.currentVersion - 1);
+        await openThroughApp(path);
+        await closeApp();
+        final copyPath = DatabaseHelper.preUpgradeCopyPath(
+          path,
+          DatabaseHelper.currentVersion - 1,
+        );
+        File(copyPath).deleteSync();
+
+        await openThroughApp(path);
+        expect(_preUpgradeCopies(path), isEmpty);
+      });
+
+      test('does not block the upgrade when it fails', () async {
+        const version = DatabaseHelper.currentVersion - 1;
+        final clean = await openThroughApp(await frozen(version));
+        final expected = await dataDump(clean);
+        await closeApp();
+
+        // A directory where the copy should go makes File.copy throw.
+        final path = await frozen(version);
+        final blocker = DatabaseHelper.preUpgradeCopyPath(path, version);
+        Directory(blocker).createSync();
+
+        final db = await openThroughApp(path);
+        expect(await userVersion(db), DatabaseHelper.currentVersion);
+        expect(await dataDump(db), expected);
+        expect(FileSystemEntity.isDirectorySync(blocker), isTrue);
+      });
     });
   });
 }
+
+/// The pre-upgrade copies next to the database at [path].
+List<String> _preUpgradeCopies(String path) => [
+  for (final entity in File(path).parent.listSync())
+    if (entity.path.endsWith('.bak')) entity.path,
+];

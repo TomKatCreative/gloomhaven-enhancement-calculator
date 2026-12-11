@@ -18,6 +18,7 @@ Draft notes for the next release. Add to these as work lands on `dev`; the relea
 
 **Internal:**
 - Database schema v21: no column changes. The migration reconciles every character's perk/mastery rows with its class and variant (`reconcileCharacterRows`), which also runs inside the restore transaction (DI-3).
+- Before an upgrade, the old database file is copied to `GloomhavenCompanion.db.v<old>.bak` so data a migration changes wrongly can be recovered later. Backups from before 4.2.0 now get the "no longer supported" message instead of "No Meta Data Table".
 - Restore validates the whole backup and its prefs before writing, then wipes and inserts in one transaction; `MetaData` is no longer overwritten (DI-1).
 - Legacy-row repairs run before the v6→v7 and v7→v8 steps; downgrades throw `DatabaseTooNewException` instead of deleting the file; new `DatabaseOpenErrorView` (DI-2).
 - v7→v8 perk IDs are mapped from the frozen legacy layout (CQ-3). Calculator selection is persisted by stable key, with a one-time migration from the old index (CQ-2).

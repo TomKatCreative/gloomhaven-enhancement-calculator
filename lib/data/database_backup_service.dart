@@ -118,8 +118,10 @@ class DatabaseBackupService {
       }
     }
 
+    // The MetaData table arrived in DB v8 (app 4.2.0), so a backup without
+    // one comes from an older app.
     if (!tableNames.contains(DatabaseHelper.tableMetaData)) {
-      throw const BackupException('No Meta Data Table');
+      throw _unsupportedVersion('a version older than 4.2.0');
     }
     final metaData =
         tableData[tableNames.indexOf(DatabaseHelper.tableMetaData)] as List;
@@ -130,11 +132,7 @@ class DatabaseBackupService {
       final appVersion = metaData.isNotEmpty
           ? metaData[0][DatabaseHelper.columnAppVersion] ?? 'unknown'
           : 'unknown';
-      throw BackupException(
-        'This backup was created with app version $appVersion, '
-        'which is no longer supported. '
-        'Only backups from version 4.2.0 or later can be restored.',
-      );
+      throw _unsupportedVersion('app version $appVersion');
     }
 
     // Validate prefs before anything is written, so bad settings reject the
@@ -166,6 +164,15 @@ class DatabaseBackupService {
 
     return _ParsedBackup(tables, prefs);
   }
+
+  /// The rejection for a backup older than [_minimumBackupVersion];
+  /// [createdWith] names the app that made it.
+  static BackupException _unsupportedVersion(String createdWith) =>
+      BackupException(
+        'This backup was created with $createdWith, '
+        'which is no longer supported. '
+        'Only backups from version 4.2.0 or later can be restored.',
+      );
 
   /// Rejects a character this app can't load, such as one whose class or
   /// variant was added in a newer app version. Restoring it would replace the

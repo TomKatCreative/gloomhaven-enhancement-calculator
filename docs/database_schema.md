@@ -323,6 +323,7 @@ The legacy (4.0.0) Infuser list defined perk 9 as a single check instead of two,
 
 `DatabaseHelper._open` is the only place the database is opened.
 
+- **Copy before upgrade:** if the file on disk is older than the app's schema, `_copyBeforeUpgrade` first copies it to `GloomhavenCompanion.db.v<old>.bak` next to it (`DatabaseHelper.preUpgradeCopyPath`). A failed upgrade rolls back anyway; the copy is for an upgrade that succeeds but changes data wrongly, so a later version can recover it. One copy per version upgraded from. If the copy fails, the upgrade still runs. Fresh installs, same-version opens and downgrades make no copy.
 - **Upgrade:** `_onUpgrade` runs every step from `oldVersion` in one transaction, then stamps MetaData. Any failure rolls back everything, so the file stays at its old version and the next launch retries.
 - **Legacy repairs (`preSteps`):** some old data breaks a shipped step, so a repair runs just before that step, in the same transaction:
   - before v6→v7, `dropLateV6DevTables` drops the mastery tables that late-v6 dev builds created (RISK-003);
@@ -417,7 +418,7 @@ The backup is a 3-element JSON array: `[tableNames, tableData, sharedPrefs]`.
 
 **Note**: All definition tables (Perks, Masteries, PersonalQuests) were removed in v19 and were never included in backup. Campaigns and Parties tables ARE included in backup (when `kTownSheetEnabled`) since they contain user-created data.
 
-**Minimum supported backup version**: DB schema v8 (app v4.2.0). Backups from older versions are rejected during restore with a descriptive error message.
+**Minimum supported backup version**: DB schema v8 (app v4.2.0). Backups from older versions are rejected during restore with a descriptive error message. Backups with no MetaData table (it arrived in v8) get the same message, naming the app as older than 4.2.0.
 
 **Restore is all-or-nothing.** The JSON shape, MetaData version, each character's class and variant, and the settings are all validated before anything is written. The wipe and inserts run in one transaction, so a failed insert rolls back to the user's data. The `MetaData` table is never cleared or restored, because it describes the running schema, not the backup.
 

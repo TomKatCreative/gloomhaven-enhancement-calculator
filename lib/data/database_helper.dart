@@ -74,13 +74,50 @@ class DatabaseHelper implements IDatabaseHelper {
 
   /// The only place the app opens its database: the real schema version and
   /// the real create/upgrade/downgrade callbacks.
-  Future<Database> _open(String path) => openDatabase(
-    path,
-    version: _databaseVersion,
-    onCreate: _onCreate,
-    onUpgrade: _onUpgrade,
-    onDowngrade: _onDowngrade,
-  );
+  Future<Database> _open(String path) async {
+    await _copyBeforeUpgrade(path);
+    return openDatabase(
+      path,
+      version: _databaseVersion,
+      onCreate: _onCreate,
+      onUpgrade: _onUpgrade,
+      onDowngrade: _onDowngrade,
+    );
+  }
+
+  /// Where [_copyBeforeUpgrade] keeps the copy of a database at [version],
+  /// next to the database at [path].
+  static String preUpgradeCopyPath(String path, int version) =>
+      '$path.v$version.bak';
+
+  /// Copies the database file before an upgrade changes it.
+  ///
+  /// Upgrades run in one transaction, so a failed upgrade already leaves the
+  /// file untouched. This copy is for an upgrade that succeeds but changes
+  /// data wrongly: it keeps the user's data as it was, so a later version
+  /// can recover it. One copy is kept per version upgraded from.
+  ///
+  /// Never blocks the upgrade: if the copy fails, the database opens anyway.
+  static Future<void> _copyBeforeUpgrade(String path) async {
+    try {
+      final file = File(path);
+      if (!await file.exists()) return;
+      // Opening without a version runs no callbacks. Closing the only
+      // connection checkpoints any write-ahead log into the file, so the
+      // file alone is a complete copy.
+      final probe = await openDatabase(path, singleInstance: false);
+      final int version;
+      try {
+        version = await probe.getVersion();
+      } finally {
+        await probe.close();
+      }
+      if (version <= 0 || version >= _databaseVersion) return;
+      await file.copy(preUpgradeCopyPath(path, version));
+    } catch (e) {
+      debugPrint('Pre-upgrade database copy failed: $e');
+    }
+  }
 
   /// A newer app version wrote this file. Refuse to open it instead of
   /// deleting it, so updating the app gets the data back.

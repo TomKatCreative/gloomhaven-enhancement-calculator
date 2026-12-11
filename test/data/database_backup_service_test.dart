@@ -308,7 +308,7 @@ void main() {
   });
 
   group('restoreBackup — version validation', () {
-    test('throws when backup omits the MetaData table', () async {
+    test('rejects a backup without MetaData as older than 4.2.0', () async {
       final invalid = convert.jsonEncode([
         ['Characters'],
         [[]],
@@ -317,7 +317,14 @@ void main() {
 
       expect(
         () => service.restoreBackup(invalid),
-        throwsA(_backupException(contains('No Meta Data Table'))),
+        throwsA(
+          _backupException(
+            allOf(
+              contains('older than 4.2.0'),
+              contains('no longer supported'),
+            ),
+          ),
+        ),
       );
     });
 
