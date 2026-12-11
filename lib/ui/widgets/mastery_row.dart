@@ -1,5 +1,5 @@
 import 'package:collection/collection.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/check_row_divider.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/checkable_row.dart';
 import 'package:gloomhaven_enhancement_calc/ui/widgets/conditional_checkbox.dart';

@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Extension for character-specific colors and custom theme properties
 class AppThemeExtension extends ThemeExtension<AppThemeExtension> {

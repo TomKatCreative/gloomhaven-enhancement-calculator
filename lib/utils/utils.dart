@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Widget that provides its size to a callback
 class SizeProviderWidget extends StatefulWidget {
