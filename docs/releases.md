@@ -15,6 +15,7 @@ Draft notes for the next release. Add to these as work lands on `dev`; the relea
 - **Tag:** `v4.7.0`
 - **Commit:** `5ea5a2d` — "Prepare v4.7.0 release: data safety"
 - **Date:** 2026-12-11
+- **Google Play:** first production release since 4.6.0, so it also carries the 4.6.1 blank-screen crash fix to Android. The Play release notes list that fix; the in-app changelog keeps it under 4.6.1. Upgrade from Play's 4.6.0 to the 4.7.0 internal build was tested on a device with existing characters, and all data survived.
 
 **User-facing:**
 - Restoring a backup is now safe: the file is fully checked first, and if anything goes wrong your existing data is left unchanged.
@@ -43,6 +44,7 @@ Draft notes for the next release. Add to these as work lands on `dev`; the relea
 - **Tag:** `v4.6.1`
 - **Commit:** `0b1c120` — "Prepare v4.6.1 release: blank-screen launch crash fix"
 - **Date:** 2026-07-12
+- **Google Play:** never shipped to the Play production track (Play stayed on 4.6.0 until 4.7.0). Android users first received these fixes in 4.7.0.
 - Fixed a launch crash that could show a blank grey screen (no app bar) after updating. `EnhancementCalculatorModel` read the persisted enhancement selection with `EnhancementData.enhancements[index]` without bounds-checking; the enhancement list shrank across versions (now 40 items), so an index saved by an older build could exceed the list and throw a `RangeError` during provider construction — which, because the provider is built above the app's `Scaffold`, surfaced as a whole-screen crash. Selection is now read through a bounds-checked `_enhancementFromPrefs()` helper used by both the field initializer and `reloadFromPrefs()`
 - Added on-screen crash diagnostics (the app previously had none): `main()` now wraps startup in `runZonedGuarded`, installs an `ErrorWidget.builder` and a guarded `SharedPrefs().init()`, and the `MultiProvider` was extracted into a new `GloomhavenApp` root widget so build-phase / provider-construction exceptions render the new `DiagnosticErrorView` (a dependency-free, screenshot-able error screen) instead of a blank grey rectangle
 - iOS App Store fixes (internal): replaced `file_picker` with `file_selector` and added the missing privacy purpose strings so the build passes App Store validation — v4.6.0 was rejected on upload, so v4.6.1 is the first build that both uploads cleanly and fixes the crash. Backup export is now share-sheet only (the device "Save" button was removed), which also drops the camera/photo/location privacy requirements
