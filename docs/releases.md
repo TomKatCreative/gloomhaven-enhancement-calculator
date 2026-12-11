@@ -13,7 +13,7 @@ Draft notes for the next release. Add to these as work lands on `dev`; the relea
 ## v4.7.0 — Data Safety
 
 - **Tag:** `v4.7.0`
-- **Commit:** _(backfill after the release commit)_
+- **Commit:** `5ea5a2d` — "Prepare v4.7.0 release: data safety"
 - **Date:** 2026-12-11
 
 **User-facing:**
